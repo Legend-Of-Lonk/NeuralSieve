@@ -1,0 +1,17 @@
+runner: neuralsieve.prune:run_from_config
+factory: examples.classification.prune_adapter:build
+model: resnet18_imagenet
+checkpoint: results/model_weights/hub/checkpoints/resnet18-f37072fd.pth
+dataset_root: data/imagenet-mini/imagenet-mini/val
+samples_per_class: 25
+database: results/databases/resnet18_dog_channel_prune.sqlite3
+output: results/resnet18_dog_channel_prune
+search:
+  granularity: 10
+  screen_samples: 10
+  atomic_budget: 256
+  promote: 16
+  promotion_depth: 6
+  beam_width: 8
+  branch_factor: 12
+  minimum_quality: 0.9

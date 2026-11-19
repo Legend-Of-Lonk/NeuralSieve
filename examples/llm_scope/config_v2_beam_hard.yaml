@@ -1,0 +1,18 @@
+model: Qwen/Qwen2.5-0.5B-Instruct
+device: auto
+offline: true
+database: results/databases/llm_scope_v2.sqlite3
+output: results/llm_scope_v2_beam_hard
+protected_components:
+  - model.layers[4]
+  - model.layers[10]
+steps: 10
+beam_width: 8
+branch_factor: 12
+pool_size: 48
+pool_limits:
+  layer: 12
+  attention: 16
+  mlp: 20
+minimum_quality: 0.95
+max_new_tokens: 24

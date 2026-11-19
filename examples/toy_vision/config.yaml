@@ -1,0 +1,20 @@
+search:
+  strategy: exhaustive
+  max_pipeline_length: 4
+input:
+  resize:
+    sizes: [[24, 24], [20, 20], [16, 16]]
+  grayscale:
+    enabled: [false, true]
+  quantize:
+    bits: [null, 2]
+output:
+  global_mean:
+    quantize_bits: [null, 8, 4, 2]
+    allow_drop: true
+  center_mean:
+    quantize_bits: [null, 4, 2]
+    allow_drop: true
+  edge_energy:
+    quantize_bits: [null, 4, 2]
+    allow_drop: true

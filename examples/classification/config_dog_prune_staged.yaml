@@ -1,0 +1,40 @@
+runner: neuralsieve.prune:run_from_config
+factory: examples.classification.prune_adapter:build
+model: resnet18_imagenet
+checkpoint: results/model_weights/hub/checkpoints/resnet18-f37072fd.pth
+dataset_root: data/imagenet-mini/imagenet-mini/val
+samples_per_class: 25
+database: results/databases/resnet18_dog_staged.sqlite3
+output: results/resnet18_dog_staged
+search:
+  minimum_quality: 0.8
+  stages:
+    - name: coarse_blocks
+      family: blocks
+      granularity: 0
+      screen_samples: 10
+      atomic_budget: 0
+      promote: 4
+      promotion_depth: 1
+      beam_width: 4
+      branch_factor: 4
+      minimum_quality: 0.8
+    - name: fine_channels
+      family: channels
+      granularity: 10
+      screen_samples: 10
+      atomic_budget: 256
+      promote: 16
+      promotion_depth: 4
+      beam_width: 8
+      branch_factor: 12
+      minimum_quality: 0.8
+    - name: mixed_blocks_channels
+      family: combined
+      granularity: 10
+      screen_samples: 50
+      promote: 24
+      promotion_depth: 6
+      beam_width: 8
+      branch_factor: 16
+      minimum_quality: 0.8

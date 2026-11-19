@@ -1,0 +1,25 @@
+runner: examples.llm_scope.v2_pipeline:run_from_config
+model: Qwen/Qwen2.5-0.5B-Instruct
+device: auto
+offline: true
+database: results/databases/llm_scope_v2_pipeline.sqlite3
+output: results/llm_scope_v2_pipeline
+atomic: true
+atomic_budget: 0
+pairs: true
+pair_top: 10
+pair_budget: 200
+analyze: true
+conditional: true
+conditional_top: 5
+activation: true
+beam: true
+steps: 4
+beam_width: 4
+branch_factor: 8
+pool_size: 32
+minimum_quality: 0.95
+max_new_tokens: 32
+protected_components:
+  - model.layers[4]
+  - model.layers[10]

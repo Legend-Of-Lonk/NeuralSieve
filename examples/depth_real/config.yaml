@@ -1,0 +1,66 @@
+external_projects:
+  dav2:
+    path: /home/suchir/Code/DepthEspress/third_party/Depth-Anything-V2
+  depth_espress:
+    path: /PATH/TO/DepthEspress
+teacher:
+  integration: dav2
+  checkpoint: /home/suchir/Code/DepthEspress/third_party/Depth-Anything-V2/checkpoints/depth_anything_v2_vits.pth
+  model_size: small
+  device: cpu
+  workers: 2
+dataset:
+  type: image_folder
+  path: /home/suchir/Code/DepthEspress/data/nyu-depth-png/images/train
+input_spec:
+  modality: image
+  structure: spatial
+  values: continuous
+requirements:
+  correlation_preservation:
+    mean_min: 0.95
+    worst_min: 0.85
+  gradient_magnitude_correlation:
+    mean_min: 0.90
+  edge_f1:
+    mean_min: 0.80
+  ordinal_preservation:
+    mean_min: 0.95
+  normalized_error:
+    mean_max: 0.10
+profiles:
+  relaxed:
+    correlation_preservation: {mean_min: 0.90, worst_min: 0.75}
+    gradient_magnitude_correlation: {mean_min: 0.40}
+    edge_f1: {mean_min: 0.50}
+    ordinal_preservation: {mean_min: 0.90}
+    normalized_error: {mean_max: 0.25}
+  strict:
+    correlation_preservation: {mean_min: 0.98, worst_min: 0.95}
+    gradient_magnitude_correlation: {mean_min: 0.85}
+    edge_f1: {mean_min: 0.90}
+    ordinal_preservation: {mean_min: 0.98}
+    normalized_error: {mean_max: 0.10}
+  near_exact:
+    correlation_preservation: {mean_min: 0.995, worst_min: 0.98}
+    gradient_magnitude_correlation: {mean_min: 0.98}
+    edge_f1: {mean_min: 0.97}
+    ordinal_preservation: {mean_min: 0.995}
+    normalized_error: {mean_max: 0.02}
+representation_search:
+  input_resolution:
+    values: [72, 64, 60, 56, 52, 48, 44, 40, 36, 32]
+  output_resolution:
+    values: [original, [128, 128], [96, 96], [72, 72], [48, 48], [36, 36], [24, 24], [18, 18], [12, 12], [9, 9], [6, 6], [4, 4]]
+  output_bits:
+    values: [32, 8, 4, 2, 1]
+  joint_candidates:
+    - {input: 72, output: original, bits: 2}
+    - {input: 64, output: original, bits: 2}
+    - {input: 64, output: [24, 24], bits: 2}
+    - {input: 64, output: [12, 12], bits: 2}
+    - {input: 64, output: [9, 9], bits: 2}
+    - {input: 64, output: [6, 6], bits: 2}
+    - {input: 56, output: original, bits: 2}
+    - {input: 48, output: original, bits: 2}
+    - {input: 64, output: [12, 12], bits: 1}

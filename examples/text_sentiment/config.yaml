@@ -1,0 +1,15 @@
+model:
+  backend: huggingface_transformers
+  name: distilbert-base-uncased-finetuned-sst-2-english
+data:
+  backend: huggingface_datasets
+  name: stanfordnlp/sst2
+  subset: null
+  split: validation
+evaluator:
+  module: examples.text_sentiment.evaluator
+  class: SentimentEvaluator
+search:
+  screening_samples: 5
+  promotion_samples: 25
+  preserve_all_candidates: true

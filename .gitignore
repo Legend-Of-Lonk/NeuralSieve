@@ -1,0 +1,66 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments and local tooling
+.venv/
+venv/
+env/
+.env
+.env.*
+!.env.example
+
+# Editors and operating-system files
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Test, coverage, and type-checker caches
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# Local logs and temporary files
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
+
+# Downloaded datasets, checkpoints, and model caches
+data/
+models/
+checkpoints/
+results/model_weights/
+results/huggingface_cache/
+*.pth
+*.pt
+*.bin
+*.safetensors
+*.onnx
+
+# Generated experiment databases and result artifacts
+*.sqlite3
+*.db
+results/*
+!results/
+!results/README.md
+
+# Generated visual/report assets outside results/
+gallery/
+comparison/
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+
+# Existing generated line-oriented result files
+*.jsonl

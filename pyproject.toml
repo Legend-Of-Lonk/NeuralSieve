@@ -1,0 +1,10 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "neuralsieve"
+version = "1.1.0"
+description = "Architecture-agnostic evaluator-driven model specialization and physical compression"
+requires-python = ">=3.10"
+[tool.setuptools.packages.find]
+include = ["neuralsieve*", "examples*"]

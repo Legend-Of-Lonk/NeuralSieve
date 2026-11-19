@@ -1,0 +1,10 @@
+model:
+  backend: huggingface_causal_lm
+  name: Qwen/Qwen2.5-0.5B-Instruct
+scope:
+  name: exact_arithmetic
+  in_scope_output: integer_only
+  out_of_scope_behavior: refuse
+evaluator:
+  module: examples.llm_scope.evaluator
+  class: ArithmeticScopeEvaluator

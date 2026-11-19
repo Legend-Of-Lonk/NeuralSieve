@@ -1,0 +1,23 @@
+runner: neuralsieve.prune:run_from_config
+factory: examples.llm_scope.prune_adapter:build
+model: HuggingFaceTB/SmolLM2-360M-Instruct
+device: auto
+offline: true
+max_new_tokens: 16
+database: results/databases/smollm2_360m_arithmetic_deeper.sqlite3
+output: results/smollm2_360m_arithmetic_deeper
+search:
+  granularity: 10
+  screen_samples: 4
+  screen_strategy: stratified
+  promotion_strategy: high_recall
+  keep_top_per_region: 2
+  uncertainty_margin: 0.1
+  random_controls_per_region: 1
+  seed: 0
+  atomic_budget: 256
+  promote: 32
+  promotion_depth: 16
+  beam_width: 8
+  branch_factor: 24
+  minimum_quality: 0.75
