@@ -36,6 +36,13 @@ python -m demo.walkthrough --family smollm --run --clear
 `--clear` removes only the walkthrough's generated files, database, and result
 directory. It does not touch any other NeuralSieve experiment.
 
+The walkthrough pauses after showing the evaluator and config so a presenter
+can explain each stage. Use `--no-pause` for an automated recording or test:
+
+```bash
+python -m demo.walkthrough --family smollm --run --clear --no-pause
+```
+
 The walkthrough writes its generated evaluator and config under
 `demo/walkthrough/`.
 

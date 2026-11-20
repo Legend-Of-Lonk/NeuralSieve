@@ -6,6 +6,7 @@ Use ``--family`` to print the equivalent entry point for another example model.
 """
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -109,12 +110,30 @@ def clear_demo_outputs(root):
         database.unlink()
 
 
+def _step(number, title, body, pause=True):
+    print("\n" + "═" * 72)
+    print(f"STEP {number} · {title}")
+    print("─" * 72)
+    print(body)
+    if pause:
+        input("\nPress Enter to continue...")
+
+
+def _preview(path, lines=18):
+    content = Path(path).read_text(encoding="utf-8").splitlines()
+    print("\n".join(f"  {line}" for line in content[:lines]))
+    if len(content) > lines:
+        print(f"  ... ({len(content) - lines} more lines)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--family", choices=["all", *sorted(FAMILY_COMMANDS)], default="smollm")
     parser.add_argument("--run", action="store_true", help="run the generated/current example")
     parser.add_argument("--clear", action="store_true",
                         help="clear only the walkthrough workspace and demo outputs before running")
+    parser.add_argument("--no-pause", action="store_true",
+                        help="do not wait for Enter between tutorial phases")
     parser.add_argument("--root", default="demo/walkthrough", help="generated demo workspace")
     args = parser.parse_args()
 
@@ -123,12 +142,27 @@ def main():
         clear_demo_outputs(root)
         print("Cleared demo workspace and results/demo_walkthrough outputs.")
     config, evaluator = create_demo_files(root)
-    print("NeuralSieve complete walkthrough")
-    print("1. Write the task evaluator:", evaluator)
-    print("2. Write the experiment config:", config)
-    print("3. Select the model-family backend and evaluator.")
-    print("4. Run screening, promotion, physical materialization, beam search, and adaptive analysis.")
-    print("5. Inspect the SQLite database, manifest, dependency graph, and keep list.")
+    print("\n" + "═" * 72)
+    print("NEURALSIEVE · INTERACTIVE TECH DEMO")
+    print("═" * 72)
+    print("This walkthrough creates the evaluator, creates the config, launches")
+    print("physical pruning, and explains the evidence produced by the search.")
+    _step(1, "Create the user-owned evaluator",
+          "The evaluator defines what NeuralSieve is allowed to preserve.\n"
+          "NeuralSieve does not invent the task objective.\n\n"
+          f"Generated evaluator: {evaluator}\n\nEvaluator source preview:",
+          False)
+    _preview(evaluator)
+    if not args.no_pause:
+        input("\nPress Enter to continue...")
+    _step(2, "Create the experiment config",
+          "The config connects the model, backend, evaluator, search budget,\n"
+          "granularity, database, and adaptive analysis.\n\n"
+          f"Generated config: {config}\n\nConfig preview:",
+          False)
+    _preview(config)
+    if not args.no_pause:
+        input("\nPress Enter to continue...")
     selected = FAMILY_COMMANDS if args.family == "all" else {args.family: FAMILY_COMMANDS[args.family]}
     print("\nAvailable model-family commands:")
     for family, command in selected.items():
@@ -139,7 +173,34 @@ def main():
         if args.family == "all":
             raise SystemExit("Choose one family when using --run")
         command = selected[args.family].replace("demo/generated_config.yaml", str(config))
+        _step(3, "Run the real pruning process",
+              "This command performs screening, promotion, physical materialization,\n"
+              "beam search, caching, and adaptive dependency analysis:\n\n" + command,
+              not args.no_pause)
         subprocess.run(command.split(), check=True)
+
+        manifest_path = Path("results/demo_walkthrough/prune_manifest.json")
+        summary_path = Path("results/demo_walkthrough/dependency_analysis/adaptive_summary.json")
+        report = "The physical run completed."
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            baseline = (manifest.get("baseline_full") or {}).get("evaluator_quality")
+            beam = manifest.get("final_beam") or []
+            report += f"\nBaseline quality: {baseline}"
+            if beam:
+                best = max(beam, key=lambda item: (item.get("compression_fraction", 0), item.get("quality", 0)))
+                report += f"\nBest measured compression: {best.get('compression_fraction', 0) * 100:.2f}%"
+                report += f"\nBest measured quality: {best.get('quality')}"
+        if summary_path.exists():
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            report += f"\nDependency graph: {summary.get('nodes')} nodes, {summary.get('edges')} edges"
+            report += f"\nCandidate paths: {summary.get('paths')}"
+            report += f"\nRefinement decisions: {summary.get('refinement_decisions')}"
+        _step(4, "Inspect the evidence", report +
+              "\n\nEvery candidate remains in SQLite. The manifest records provenance.\n"
+              "The dependency directory contains paths, refinement decisions,\n"
+              "and conservative protected-component candidates.", not args.no_pause)
+        print("\nDemo artifacts: results/demo_walkthrough/")
 
 
 if __name__ == "__main__":
