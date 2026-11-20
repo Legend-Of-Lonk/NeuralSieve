@@ -57,6 +57,11 @@ class _VisualConsole:
                 except TypeError:
                     pass
         if not self.layer_count:
+            root = getattr(model, "model", model)
+            stages = [getattr(root, f"layer{index}", None) for index in range(1, 5)]
+            if any(stage is not None for stage in stages):
+                self.layer_count = sum(stage is not None for stage in stages)
+        if not self.layer_count:
             capabilities = backend.capabilities() if hasattr(backend, "capabilities") else {}
             self.layer_count = int(capabilities.get("layer_count", 0))
 
@@ -88,8 +93,11 @@ class _VisualConsole:
         if "protected components" in lower:
             self.fields["protected"] = text.count("model.")
         layer_match = re.search(r"model\.layers\[(\d+)\]", text)
+        stage_match = re.search(r"model\.layer(\d+)", text)
         if layer_match:
             self.current_layer = int(layer_match.group(1))
+        elif stage_match:
+            self.current_layer = int(stage_match.group(1)) - 1
         if ".self_attn.group[" in text:
             self.current_kind = "attention group"
         elif ".mlp.unit" in text:

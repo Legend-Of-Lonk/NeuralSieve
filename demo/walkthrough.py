@@ -127,6 +127,24 @@ def clear_demo_outputs(root):
 
 
 def _missing_prerequisites(family):
+    if family == "resnet_imagenet":
+        import importlib.util
+        import yaml
+        if importlib.util.find_spec("torchvision") is None:
+            return ["Python package torchvision is not installed"]
+        config = yaml.safe_load(Path(FAMILY_CONFIGS[family]).read_text(encoding="utf-8"))
+        missing = []
+        for label, key in (("ResNet checkpoint", "checkpoint"),
+                           ("ImageNet dataset", "dataset_root")):
+            path = Path(config[key])
+            if not path.exists():
+                missing.append(f"{label}: {path}")
+        return missing
+    if family == "distilbert":
+        import importlib.util
+        missing = [package for package in ("datasets", "transformers")
+                   if importlib.util.find_spec(package) is None]
+        return [f"Python package {package} is not installed" for package in missing]
     if family != "dav2":
         return []
     import yaml
