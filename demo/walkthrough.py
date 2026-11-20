@@ -85,7 +85,7 @@ adaptive_refinement:
 FAMILY_COMMANDS = {
     "smollm": "python -m neuralsieve.prune --config demo/generated_config.yaml --visual",
     "resnet_imagenet": "python -m neuralsieve.prune --config examples/classification/config_dog_prune_staged.yaml --visual",
-    "dav2": "python -m examples.depth_real.run_v11 --config examples/depth_real/config.yaml --contract balanced_contract --limit 1 --budget 0 --max-components 3",
+    "dav2": "python -m examples.depth_real.run_v11 --config demo/config_dav2.yaml --contract balanced_contract --limit 5 --budget 0 --max-components 2",
     "distilbert": "python -m examples.text_sentiment.run_pruning --model distilbert-base-uncased-finetuned-sst-2-english --limit 25 --max-layers 1",
 }
 
@@ -98,7 +98,7 @@ FAMILY_EVALUATORS = {
 
 FAMILY_CONFIGS = {
     "resnet_imagenet": "examples/classification/config_dog_prune_staged.yaml",
-    "dav2": "examples/depth_real/config.yaml",
+    "dav2": "demo/config_dav2.yaml",
     "distilbert": "examples/text_sentiment/config.yaml",
 }
 
@@ -248,8 +248,10 @@ def main():
         command = selected[args.family].replace("demo/generated_config.yaml", str(config))
         missing = _missing_prerequisites(args.family)
         if missing:
+            setup_hint = "\n\nFor the self-contained DAV2 showcase, run:\n  python -m demo.setup_dav2" if args.family == "dav2" else ""
             _step(3, "Environment check", "This example cannot run yet because:\n\n" +
                   "\n".join(f"  - {item}" for item in missing) +
+                  setup_hint +
                   "\n\nUpdate the paths in the example config or install the external assets, then rerun the same walkthrough.",
                   not args.no_pause)
             return

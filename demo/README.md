@@ -47,6 +47,16 @@ The SmolLM and ResNet unified `.prune` demos include the live `--visual` TUI.
 DAV2 and DistilBERT currently use their historical runners, which are listed
 honestly by the walkthrough rather than pretending to support the new TUI.
 
+For the self-contained DAV2 showcase, download its code and checkpoint with:
+
+```bash
+python -m demo.setup_dav2
+python -m demo.walkthrough --family dav2 --run --clear
+```
+
+The showcase uses the model repository's example images. The original NYU
+configuration remains available for research evaluation.
+
 The walkthrough writes its generated evaluator and config under
 `demo/walkthrough/`.
 

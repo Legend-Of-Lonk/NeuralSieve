@@ -1,0 +1,22 @@
+external_projects:
+  dav2:
+    path: demo/assets/dav2/Depth-Anything-V2
+
+teacher:
+  integration: dav2
+  checkpoint: demo/assets/dav2/checkpoints/depth_anything_v2_vits.pth
+  model_size: small
+  device: cpu
+  workers: 1
+
+dataset:
+  type: image_folder
+  path: demo/assets/dav2/Depth-Anything-V2/assets/examples
+
+input_spec:
+  modality: image
+  structure: spatial
+  values: continuous
+
+requirements: {}
+profiles: {}
