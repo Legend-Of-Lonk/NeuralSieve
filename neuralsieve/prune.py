@@ -21,6 +21,21 @@ from .standard_output import STANDARD_SCHEMA_VERSION, add_physical_candidate
 EXHAUSTIVE_STRATEGIES = {"exhaustive", "all", "brute_force"}
 
 
+def _quality(value, default=-1.0):
+    """Return a sortable/displayable quality value for unavailable metrics.
+
+    Evaluators may intentionally report ``None`` when a metric is unavailable.
+    Raw evaluator output is preserved, while search/ranking uses a conservative
+    sentinel so one unavailable candidate cannot abort the run.
+    """
+    if value is None:
+        return float(default)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
 class _VisualConsole:
     """Small dependency-free terminal dashboard for an active prune run."""
 
@@ -269,13 +284,13 @@ def _promote_records(
         record
         for record in records
         if record.get("removed_components")
-        and record.get("evaluator_quality_score", -1) >= 0
+        and _quality(record.get("evaluator_quality_score")) >= 0
     ]
     ranked = sorted(
         valid,
         key=lambda record: (
-            record.get("evaluator_quality_score", -1),
-            record.get("compression_fraction", 0),
+            _quality(record.get("evaluator_quality_score")),
+            _quality(record.get("compression_fraction"), 0),
         ),
         reverse=True,
     )
@@ -297,11 +312,11 @@ def _promote_records(
         selected.extend(region_records[: max(1, int(keep_top_per_region))])
 
     if ranked:
-        best_quality = ranked[0].get("evaluator_quality_score", -1)
+        best_quality = _quality(ranked[0].get("evaluator_quality_score"))
         selected.extend(
             record
             for record in ranked
-            if record.get("evaluator_quality_score", -1)
+            if _quality(record.get("evaluator_quality_score"))
             >= best_quality - float(uncertainty_margin)
         )
 
@@ -326,9 +341,9 @@ def _beam_leaders(beam, limit=3):
     """Return compact summaries for human-readable beam logging."""
     return [
         {
-            "quality": round(float(state.get("quality", -1)), 4),
+            "quality": round(_quality(state.get("quality")), 4),
             "removal_pct": round(
-                100 * float(state.get("compression_fraction", 0)), 2
+                100 * _quality(state.get("compression_fraction"), 0), 2
             ),
             "ids": list(state.get("ids", ())),
             "candidate_id": state.get("candidate_id"),
@@ -397,11 +412,11 @@ def _deduplicate_states(states):
 
 
 def _rank_state(state, target_quality):
-    quality = state["quality"]
+    quality = _quality(state.get("quality"))
     return (
         quality >= target_quality,
         -max(0.0, target_quality - quality),
-        state["compression_fraction"],
+        _quality(state.get("compression_fraction"), 0),
         quality,
     )
 
@@ -733,9 +748,9 @@ def _run_staged(config, context):
                     "/",
                     len(beam),
                     "quality",
-                    round(float(state.get("quality", -1)), 4),
+                    round(_quality(state.get("quality")), 4),
                     "removal_pct",
-                    round(100 * float(state.get("compression_fraction", 0)), 2),
+                    round(100 * _quality(state.get("compression_fraction"), 0), 2),
                     "ids",
                     list(state["ids"]),
                     "testing",
@@ -761,9 +776,9 @@ def _run_staged(config, context):
                         len(available),
                         component,
                         "quality",
-                        round(float(item.get("evaluator_quality_score", -1)), 4),
+                        round(_quality(item.get("evaluator_quality_score")), 4),
                         "removal_pct",
-                        round(100 * float(item.get("compression_fraction", 0)), 2),
+                        round(100 * _quality(item.get("compression_fraction"), 0), 2),
                         "recorded",
                         flush=True,
                     )
@@ -942,7 +957,12 @@ def run_from_config(config):
         )
         item["_reused"] = reused
         screened.append(item)
-        print("screen", component, round(item.get("evaluator_quality_score", 0), 3), flush=True)
+        print(
+            "screen",
+            component,
+            round(_quality(item.get("evaluator_quality_score"), 0), 3),
+            flush=True,
+        )
 
     promotion_strategy = search.get("promotion_strategy", "high_recall")
     promoted_records = _promote_records(
@@ -977,14 +997,14 @@ def run_from_config(config):
             available = [component for component in pool if component not in state["ids"]]
             available = available[:branch_factor]
             print("  parent", state_index, "/", len(beam),
-                  "quality", round(float(state.get("quality", -1)), 4),
-                  "removal_pct", round(100 * float(state.get("compression_fraction", 0)), 2),
+                  "quality", round(_quality(state.get("quality")), 4),
+                  "removal_pct", round(100 * _quality(state.get("compression_fraction"), 0), 2),
                   "ids", list(state["ids"]), "testing", len(available), flush=True)
             for index, component in enumerate(available, 1):
                 ids = tuple(sorted(set(state["ids"]) | {component}))
                 item, reused = record(ids, full_refs, full_samples,
                                       "full_directly_measured_beam", state["ids"])
-                quality = item.get("evaluator_quality_score", -1)
+                quality = item.get("evaluator_quality_score")
                 expanded.append({"ids": ids, "quality": quality,
                                  "compression_fraction": item.get("compression_fraction", 0),
                                  "metrics": item.get("metrics", {}),
@@ -992,16 +1012,16 @@ def run_from_config(config):
                 if not reused:
                     evaluated.append(item)
                 print("    tested", index, "/", len(available), component,
-                      "quality", round(float(quality), 4),
-                      "removal_pct", round(100 * float(item.get("compression_fraction", 0)), 2),
+                      "quality", round(_quality(quality), 4),
+                      "removal_pct", round(100 * _quality(item.get("compression_fraction"), 0), 2),
                       "reused" if reused else "measured", flush=True)
         expanded = _deduplicate_states(expanded)
         target = float(search.get("minimum_quality", 0.95))
         beam = sorted(expanded, key=lambda state: _rank_state(state, target), reverse=True)[:beam_width]
         print("beam_step", step, "candidates", len(expanded),
               "unique_states", len(expanded), "best_quality",
-              max((state["quality"] for state in expanded), default=None),
-              "best_compression", max((state["compression_fraction"] for state in expanded), default=0),
+              max((_quality(state.get("quality")) for state in expanded), default=None),
+              "best_compression", max((_quality(state.get("compression_fraction"), 0) for state in expanded), default=0),
               "leaders", json.dumps(_beam_leaders(beam)), flush=True)
         if not beam:
             break
