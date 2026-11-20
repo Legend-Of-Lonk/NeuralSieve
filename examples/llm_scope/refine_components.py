@@ -39,6 +39,7 @@ def _children(
     include_mlp=True,
     mlp_unit_size=256,
     mlp_groups=None,
+    mlp_unit_range=None,
 ):
     """Discover the physically removable children of selected layers."""
     components = []
@@ -71,6 +72,10 @@ def _children(
                 unit_index = int(unit_match.group(2))
                 group_index = (unit_size * unit_index) // 256
             if group_index not in selected_mlp_groups:
+                continue
+        if is_mlp and mlp_unit_range is not None and ".mlp.unit" in component:
+            unit_match = re.search(r"\.mlp\.unit\d+\[(\d+)\]", component)
+            if unit_match and int(unit_match.group(1)) not in mlp_unit_range:
                 continue
         if (is_attention and include_attention) or (is_mlp and include_mlp):
             components.append(component)
@@ -118,6 +123,10 @@ def main():
         "--mlp-groups",
         help="optional parent MLP groups to refine, e.g. 0,1,3,5",
     )
+    parser.add_argument(
+        "--mlp-unit-range",
+        help="inclusive-exclusive unit index range, e.g. 1760:1792",
+    )
     args = parser.parse_args()
 
     if args.layers:
@@ -133,6 +142,15 @@ def main():
         selected_mlp_groups = [
             int(value) for value in args.mlp_groups.split(",") if value.strip()
         ]
+    selected_mlp_unit_range = None
+    if args.mlp_unit_range:
+        try:
+            start, end = (int(value) for value in args.mlp_unit_range.split(":", 1))
+        except ValueError as exc:
+            raise SystemExit("--mlp-unit-range must look like START:END") from exc
+        if end <= start:
+            raise SystemExit("--mlp-unit-range END must be greater than START")
+        selected_mlp_unit_range = set(range(start, end))
 
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -221,6 +239,7 @@ def main():
         include_mlp=not args.no_mlp,
         mlp_unit_size=args.unit_size,
         mlp_groups=selected_mlp_groups,
+        mlp_unit_range=selected_mlp_unit_range,
     )
     output_records = []
     pending = [
