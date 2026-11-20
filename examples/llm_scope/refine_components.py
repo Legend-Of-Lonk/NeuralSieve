@@ -31,15 +31,47 @@ def _decision_layers(path):
     return layers
 
 
-def _children(materializer, model, layers, include_attention=True, include_mlp=True):
+def _children(
+    materializer,
+    model,
+    layers,
+    include_attention=True,
+    include_mlp=True,
+    mlp_unit_size=256,
+    mlp_groups=None,
+):
     """Discover the physically removable children of selected layers."""
     components = []
-    for component in materializer.discover_components(model):
+    selected_mlp_groups = None if mlp_groups is None else set(mlp_groups)
+
+    discovered = materializer.discover_components(model)
+    if mlp_unit_size != 256 and include_mlp:
+        discovered = [
+            component for component in discovered
+            if ".mlp.group[" not in component
+        ]
+        discovered.extend(
+            materializer.discover_fine_mlp_components(
+                model, layers=layers, unit_size=mlp_unit_size
+            )
+        )
+
+    for component in discovered:
         match = re.search(r"layers\[(\d+)\]", component)
         if not match or int(match.group(1)) not in layers:
             continue
         is_attention = ".self_attn.group[" in component
-        is_mlp = ".mlp.group[" in component
+        is_mlp = ".mlp.group[" in component or ".mlp.unit" in component
+        if is_mlp and selected_mlp_groups is not None:
+            group_match = re.search(r"\.mlp\.group\[(\d+)\]", component)
+            unit_match = re.search(r"\.mlp\.unit(\d+)\[(\d+)\]", component)
+            group_index = int(group_match.group(1)) if group_match else None
+            if unit_match:
+                unit_size = int(unit_match.group(1))
+                unit_index = int(unit_match.group(2))
+                group_index = (unit_size * unit_index) // 256
+            if group_index not in selected_mlp_groups:
+                continue
         if (is_attention and include_attention) or (is_mlp and include_mlp):
             components.append(component)
     return components
@@ -76,6 +108,16 @@ def main():
     parser.add_argument("--prompt-set", choices=("expanded",), default="expanded")
     parser.add_argument("--no-attention", action="store_true")
     parser.add_argument("--no-mlp", action="store_true")
+    parser.add_argument(
+        "--unit-size",
+        type=int,
+        default=256,
+        help="MLP intermediate-neuron unit size; 256 keeps historical groups",
+    )
+    parser.add_argument(
+        "--mlp-groups",
+        help="optional parent MLP groups to refine, e.g. 0,1,3,5",
+    )
     args = parser.parse_args()
 
     if args.layers:
@@ -84,6 +126,13 @@ def main():
         layers = _decision_layers(args.decisions)
     if not layers:
         raise SystemExit("No layer decisions found; pass --layers explicitly")
+    if args.unit_size <= 0:
+        raise SystemExit("--unit-size must be positive")
+    selected_mlp_groups = None
+    if args.mlp_groups:
+        selected_mlp_groups = [
+            int(value) for value in args.mlp_groups.split(",") if value.strip()
+        ]
 
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -170,6 +219,8 @@ def main():
         layers,
         include_attention=not args.no_attention,
         include_mlp=not args.no_mlp,
+        mlp_unit_size=args.unit_size,
+        mlp_groups=selected_mlp_groups,
     )
     output_records = []
     pending = [
@@ -231,6 +282,8 @@ def main():
         "model": args.model,
         "layers": layers,
         "base_components": base_components,
+        "unit_size": args.unit_size,
+        "mlp_groups": selected_mlp_groups,
         "components": components,
         "baseline_metrics": baseline_metrics,
         "records": output_records,
