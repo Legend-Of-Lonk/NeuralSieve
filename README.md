@@ -1,5 +1,20 @@
 # NeuralSieve
 
+## Current demo workflow
+
+The current archive-ready workflow is documented in [`demo/README.md`](demo/README.md).
+It runs the unified physical search, retains every candidate in SQLite, builds
+conditional dependency evidence, and can drive a protected follow-up beam:
+
+```bash
+python -m neuralsieve.prune \
+  --config demo/config_smollm_adaptive.yaml \
+  --visual
+```
+
+See [`examples/README.md`](examples/README.md) for the model-family examples
+and the distinction between current backends and historical experiments.
+
 Current development release: **V1.1 — Structured Physical Materialization**.
 
 The core remains architecture-agnostic. Model-specific physical surgery belongs

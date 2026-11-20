@@ -1,0 +1,39 @@
+runner: neuralsieve.prune:run_from_config
+factory: examples.llm_scope.prune_adapter:build
+
+model: HuggingFaceTB/SmolLM2-360M-Instruct
+device: cuda
+offline: true
+max_new_tokens: 16
+
+task_identifier: llm_exact_arithmetic_v2
+contract_id: exact_arithmetic_v2
+
+database: results/demo_smollm_adaptive.sqlite3
+output: results/demo_smollm_adaptive
+
+search:
+  granularity: 10
+  screen_samples: all
+  screen_strategy: exhaustive
+  promotion_strategy: high_recall
+  keep_top_per_region: 3
+  uncertainty_margin: 0.1
+  random_controls_per_region: 2
+  seed: 0
+  atomic_budget: 0
+  promote: 64
+  promotion_depth: 8
+  beam_width: 8
+  branch_factor: 16
+  minimum_quality: 0.65
+
+adaptive_refinement:
+  enabled: true
+  metric: evaluator_quality
+  evaluator_floor: 0.0
+  beam_width: 8
+  max_depth: 4
+  top_paths: 20
+  refinement_threshold: 0.6
+  top_refinements: 10

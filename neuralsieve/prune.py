@@ -6,6 +6,7 @@ remain authoritative for task quality. Every measured candidate is retained.
 """
 
 import argparse
+import builtins
 import hashlib
 import importlib
 import json
@@ -18,6 +19,95 @@ from .standard_output import STANDARD_SCHEMA_VERSION, add_physical_candidate
 
 
 EXHAUSTIVE_STRATEGIES = {"exhaustive", "all", "brute_force"}
+
+
+class _VisualConsole:
+    """Small dependency-free terminal dashboard for an active prune run."""
+
+    def __init__(self):
+        self.phase = "starting"
+        self.last = "Loading NeuralSieve"
+        self.events = []
+        self.fields = {
+            "baseline": "—", "quality": "—", "compression": "—",
+            "step": "—", "screened": "—", "promoted": "—",
+            "evaluated": "—", "protected": "0", "paths": "—",
+        }
+
+    def _update(self, message):
+        text = str(message)
+        self.last = text
+        self.events.append(text)
+        self.events = self.events[-5:]
+        lower = text.lower()
+        if "baseline" in lower:
+            self.phase = "calibrating evaluator"
+        elif "screen" in lower:
+            self.phase = "screening atomic components"
+        elif "promotion pool" in lower:
+            self.phase = "promoting promising components"
+        elif "beam_step" in lower or "beam step" in lower:
+            self.phase = "exploring beam combinations"
+        elif "adaptive_analysis" in lower:
+            self.phase = "building dependency graph"
+        elif "adaptive" in lower and "analysis" in lower:
+            self.phase = "building dependency graph"
+        elif "saved" in lower:
+            self.phase = "writing results"
+        if text.startswith("baseline quality"):
+            self.fields["baseline"] = text.split()[-1]
+        if text.startswith("screen "):
+            self.fields["screened"] = "active"
+        if "protected components" in lower:
+            self.fields["protected"] = text.count("model.")
+        if "beam_step" in lower and "candidates" in lower:
+            match = re.search(r"beam_step\s+(\d+).*best_quality\s+([^ ]+).*best_compression\s+([^ ]+)", text)
+            if match:
+                self.fields["step"] = match.group(1)
+                self.fields["quality"] = match.group(2)
+                self.fields["compression"] = f"{float(match.group(3)) * 100:.2f}%"
+        if "adaptive_analysis nodes" in lower:
+            match = re.search(r"nodes\s+(\d+)\s+edges\s+(\d+)\s+paths\s+(\d+).*refinement_decisions\s+(\d+)", text)
+            if match:
+                self.fields["paths"] = f"{match.group(3)} paths / {match.group(4)} refinements"
+
+    def show(self, *args, **kwargs):
+        message = " ".join(str(arg) for arg in args)
+        self._update(message)
+        lines = [
+            "\033[2J\033[H",
+            "╭──────────────────────────────────────────────────────────────╮",
+            "│ NeuralSieve · task-aware structural specialization            │",
+            "├──────────────────────────────────────────────────────────────┤",
+            f"│ Phase       {self.phase:<48}│",
+            f"│ Baseline    {self.fields['baseline']:<48}│",
+            f"│ Beam step   {self.fields['step']:<48}│",
+            f"│ Best quality{self.fields['quality']:<48}│",
+            f"│ Best removed{self.fields['compression']:<48}│",
+            f"│ Protected   {str(self.fields['protected']):<48}│",
+            f"│ Paths       {self.fields['paths']:<48}│",
+            "├──────────────────────────────────────────────────────────────┤",
+            f"│ Now: {self.last[:55]:<55}│",
+            "├──────────────────────────────────────────────────────────────┤",
+            "│ Recent activity                                                │",
+        ]
+        lines.extend(f"│  {event[:58]:<58}│" for event in self.events)
+        lines.extend([
+            "╰──────────────────────────────────────────────────────────────╯",
+            "Ctrl-C stops the run; measured candidates already remain in the DB.",
+        ])
+        builtins.print("\n".join(lines), end="", flush=True)
+
+
+_VISUAL_CONSOLE = None
+
+
+def print(*args, **kwargs):  # noqa: A001 - intentional module-local output switch
+    """Route runner messages to the optional dashboard."""
+    if _VISUAL_CONSOLE is not None:
+        _VISUAL_CONSOLE.show(*args, **kwargs)
+    else:
+        builtins.print(*args, **kwargs)
 
 
 def _load(spec):
@@ -171,6 +261,35 @@ def _sample_limit(value, total, default):
     return max(1, min(int(value), total))
 
 
+def _load_protected_components(adaptive):
+    """Load a conservative keep list for the current beam search."""
+    values = adaptive.get("protected_components", []) or []
+    keep_list = adaptive.get("keep_list")
+    if keep_list:
+        payload = json.loads(Path(keep_list).read_text(encoding="utf-8"))
+        values = payload.get("protected_components", payload) if isinstance(payload, dict) else payload
+    return sorted({str(value) for value in values})
+
+
+def _prepare_adaptive_protection(config, output):
+    """Generate a keep list from a prior database before a new beam search."""
+    adaptive = config.get("adaptive_refinement", {}) or {}
+    protected = _load_protected_components(adaptive)
+    source_database = adaptive.get("source_database")
+    if not adaptive.get("enabled", False) or not source_database or protected:
+        return protected, None
+
+    source_output = Path(
+        adaptive.get("pre_search_output", str(Path(output) / "pre_search_analysis"))
+    )
+    source_config = {**config, "database": source_database}
+    summary = _run_adaptive_analysis(source_config, source_output)
+    keep_path = source_output / "protected_components.json"
+    if keep_path.exists():
+        protected = _load_protected_components({"keep_list": str(keep_path)})
+    return protected, summary
+
+
 def _discover_components(backend, model, granularity, family=None):
     """Use the richest discovery signature supported by the backend."""
     if family is not None:
@@ -285,6 +404,9 @@ def _run_staged(config, context):
     evaluator = context["evaluator"]
     samples = list(context["samples"])
     search = config.get("search", {})
+    adaptive = config.get("adaptive_refinement", {}) or {}
+    output = Path(config.get("output", "results/neuralsieve_prune"))
+    protected_components, pre_search_adaptive = _prepare_adaptive_protection(config, output)
     stages = search.get("stages", [])
     task_id = config.get(
         "task_identifier", context.get("task_identifier", "neuralsieve_task")
@@ -295,7 +417,6 @@ def _run_staged(config, context):
     store = ExperimentStore(
         config.get("database", "results/databases/neuralsieve.sqlite3")
     )
-    output = Path(config.get("output", "results/neuralsieve_prune"))
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
 
     print("neuralsieve staged prune: loaded model, samples", len(samples), flush=True)
@@ -607,6 +728,8 @@ def _run_staged(config, context):
 
 def run_from_config(config):
     """Run a standard or explicitly staged pruning experiment."""
+    global _VISUAL_CONSOLE
+    _VISUAL_CONSOLE = _VisualConsole() if config.get("_visual", False) else None
     context = _load(config["factory"])(config)
     model = context["model"]
     backend = context["backend"]
@@ -715,6 +838,13 @@ def run_from_config(config):
     )
 
     components = _discover_components(backend, model, granularity)
+    if protected_components:
+        protected = set(protected_components)
+        components = [
+            component for component in components
+            if not any(component == item or component.startswith(item + ".") for item in protected)
+        ]
+        print("protected components", protected_components, "available search components", len(components), flush=True)
     components = _screen_pool(
         components, atomic_budget, search.get("screen_strategy", "stratified")
     )
@@ -797,6 +927,8 @@ def run_from_config(config):
         "search": search,
         "backend": backend.__class__.__name__,
         "backend_capabilities": backend.capabilities() if hasattr(backend, "capabilities") else {},
+        "protected_components": protected_components,
+        "adaptive_pre_search": pre_search_adaptive,
         "baseline_screen": baseline_screen,
         "baseline_full": baseline_full,
         "component_count": len(components),
@@ -820,8 +952,14 @@ def main():
 
     parser = argparse.ArgumentParser(description="Run NeuralSieve physical pruning")
     parser.add_argument("--config", required=True)
+    parser.add_argument(
+        "--visual",
+        action="store_true",
+        help="show a compact live TUI instead of verbose pruning logs",
+    )
     args = parser.parse_args()
     config = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    config["_visual"] = args.visual
     run_from_config(config)
 
 

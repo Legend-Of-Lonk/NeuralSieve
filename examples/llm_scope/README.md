@@ -27,6 +27,21 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
 python -m neuralsieve.prune --config examples/llm_scope/config_prune.yaml
 ```
 
+For the current archive-ready workflow, use the demo configuration with the
+live terminal dashboard:
+
+```bash
+python -m neuralsieve.prune \
+  --config demo/config_smollm_adaptive.yaml \
+  --visual
+```
+
+Set `adaptive_refinement.source_database` when a new run should derive a
+conservative keep list from a previous experiment before starting its beam.
+The generated `protected_components.json` is evidence-backed guidance, not a
+universal guarantee; validate the resulting Pareto candidates with the same
+task evaluator.
+
 The config controls the backend-relative granularity (`0` is whole layers;
 `8` exposes 32-neuron MLP slices for Qwen), cheap screening sample count,
 promotion width, beam width, branch factor, and promotion depth. Every measured

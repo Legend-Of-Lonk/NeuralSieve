@@ -450,6 +450,14 @@ def export_analysis(graph, paths, decisions, output):
         json.dumps([decision.to_dict() for decision in decisions], indent=2, sort_keys=True),
         encoding="utf-8",
     )
+    protected = {
+        "protected_components": sorted({decision.node_id for decision in decisions}),
+        "evidence_status": "derived_conditional_protection_candidates",
+        "warning": "These are conservative keep candidates, not independently validated guarantees.",
+    }
+    (output / "protected_components.json").write_text(
+        json.dumps(protected, indent=2, sort_keys=True), encoding="utf-8"
+    )
     with (output / "dependency_edges.csv").open("w", newline="", encoding="utf-8") as stream:
         rows = [edge.to_dict() for edge in graph.edges]
         fields = list(rows[0]) if rows else ["source", "target", "metric"]

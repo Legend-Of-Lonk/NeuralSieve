@@ -1,0 +1,75 @@
+# NeuralSieve demo
+
+This is the compact demonstration of the current NeuralSieve workflow:
+
+```text
+user evaluator + model backend
+        ↓
+coarse-to-fine physical search
+        ↓
+SQLite candidate evidence
+        ↓
+dependency graph and adaptive keep candidates
+        ↓
+protected follow-up beam search
+```
+
+The demo uses `SmolLM2-360M-Instruct` and the arithmetic evaluator. The
+evaluator is deliberately simple and user-replaceable; change the factory and
+evaluator for another task or model family.
+
+## First run
+
+From the repository root on a machine with the model cached:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 \
+OMP_NUM_THREADS=8 MKL_NUM_THREADS=8 \
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+python -m neuralsieve.prune \
+  --config demo/config_smollm_adaptive.yaml \
+  --visual
+```
+
+The run writes every measured candidate to SQLite and creates:
+
+```text
+results/demo_smollm_adaptive/
+├── prune_manifest.json
+├── beam_results.json
+└── dependency_analysis/
+    ├── dependency_graph.json
+    ├── candidate_paths.json
+    ├── protected_components.json
+    └── refinement_decisions.json
+```
+
+## Protected follow-up run
+
+After the first run, use the generated keep list in a new configuration. This
+preserves the original evidence and makes the next beam avoid components that
+became conditionally important:
+
+```yaml
+adaptive_refinement:
+  enabled: true
+  keep_list: results/demo_smollm_adaptive/dependency_analysis/protected_components.json
+```
+
+Always use a new database for the follow-up run. Cached candidates are evidence
+and are never overwritten.
+
+## What the demo demonstrates
+
+- evaluator-authoritative search;
+- physical, not merely runtime, structural materialization;
+- complete candidate retention in SQLite;
+- conditional importance and dependency paths;
+- conservative keep-list generation;
+- backend-relative granularity;
+- resumable and cache-aware experiments;
+- a live terminal dashboard with `--visual`.
+
+The demo is a research workflow, not a claim that every model can reach a
+fixed compression target. Quality, compression, and the capacity cliff are
+task- and backend-dependent.
