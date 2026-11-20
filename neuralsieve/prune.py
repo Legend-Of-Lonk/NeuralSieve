@@ -404,9 +404,7 @@ def _run_staged(config, context):
     evaluator = context["evaluator"]
     samples = list(context["samples"])
     search = config.get("search", {})
-    adaptive = config.get("adaptive_refinement", {}) or {}
     output = Path(config.get("output", "results/neuralsieve_prune"))
-    protected_components, pre_search_adaptive = _prepare_adaptive_protection(config, output)
     stages = search.get("stages", [])
     task_id = config.get(
         "task_identifier", context.get("task_identifier", "neuralsieve_task")
@@ -755,6 +753,8 @@ def run_from_config(config):
         return manifest
 
     granularity = int(search.get("granularity", 0))
+    output = Path(config.get("output", "results/neuralsieve_prune"))
+    protected_components, pre_search_adaptive = _prepare_adaptive_protection(config, output)
     depth = int(search.get("promotion_depth", search.get("max_depth", 1)))
     beam_width = int(search.get("beam_width", 4))
     branch_factor = int(search.get("branch_factor", 8))
@@ -768,7 +768,6 @@ def run_from_config(config):
     store = ExperimentStore(
         config.get("database", "results/databases/neuralsieve.sqlite3")
     )
-    output = Path(config.get("output", "results/neuralsieve_prune"))
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
     screen_refs = _predict(backend, model, screen_samples)
     full_refs = _predict(backend, model, full_samples)
