@@ -104,7 +104,10 @@ FAMILY_CONFIGS = {
 
 
 def create_demo_files(root):
-    generated = root / "generated"
+    root.mkdir(parents=True, exist_ok=True)
+    # Keep the generated evaluator on a stable importable package path. The
+    # generated config is intentionally allowed to live under a custom root.
+    generated = Path("demo/generated")
     generated.mkdir(parents=True, exist_ok=True)
     (generated / "__init__.py").write_text("", encoding="utf-8")
     (generated / "evaluator.py").write_text(EVALUATOR_SOURCE, encoding="utf-8")
@@ -115,7 +118,7 @@ def create_demo_files(root):
 
 def clear_demo_outputs(root):
     """Clear only files owned by this walkthrough's default demo run."""
-    for path in (root, Path("results/demo_walkthrough")):
+    for path in (root, Path("demo/generated"), Path("results/demo_walkthrough")):
         if path.exists():
             shutil.rmtree(path)
     database = Path("results/demo_walkthrough.sqlite3")
