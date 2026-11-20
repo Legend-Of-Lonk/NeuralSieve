@@ -208,6 +208,71 @@ def _write_outputs(output, manifest, beam_payload):
     (output / "prune_manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
     )
+
+
+def _run_adaptive_analysis(config, output):
+    """Build a dependency graph from this run when adaptive analysis is enabled.
+
+    This stage consumes measured candidates; it never replaces the physical
+    search and never discards candidates.  Architecture-specific subdivision
+    remains the responsibility of the configured backend.
+    """
+    adaptive = config.get("adaptive_refinement", {}) or {}
+    if not adaptive.get("enabled", False):
+        return None
+    database = config.get("database", "results/databases/neuralsieve.sqlite3")
+    analysis_output = Path(
+        adaptive.get("output", str(Path(output) / "dependency_analysis"))
+    )
+    from .dependency import (
+        build_dependency_graph,
+        export_analysis,
+        rank_candidate_paths,
+        refinement_decisions,
+    )
+
+    graph = build_dependency_graph(
+        database,
+        adaptive.get("metric", "evaluator_quality"),
+        float(adaptive.get("evaluator_floor", 0.0)),
+    )
+    paths = rank_candidate_paths(
+        graph,
+        beam_width=int(adaptive.get("beam_width", 8)),
+        max_depth=int(adaptive.get("max_depth", 4)),
+        top_k=int(adaptive.get("top_paths", 20)),
+    )
+    decisions = refinement_decisions(
+        graph,
+        paths,
+        threshold=float(adaptive.get("refinement_threshold", 0.6)),
+        top_k=int(adaptive.get("top_refinements", 10)),
+    )
+    export_analysis(analysis_output, graph, paths, decisions)
+    summary = {
+        "output": str(analysis_output),
+        "nodes": len(graph.nodes),
+        "edges": len(graph.edges),
+        "paths": len(paths),
+        "refinement_decisions": len(decisions),
+        "evidence_status": "derived_dependency_analysis_from_measured_candidates",
+    }
+    (analysis_output / "adaptive_summary.json").write_text(
+        json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8"
+    )
+    print(
+        "adaptive_analysis",
+        "nodes",
+        summary["nodes"],
+        "edges",
+        summary["edges"],
+        "paths",
+        summary["paths"],
+        "refinement_decisions",
+        summary["refinement_decisions"],
+        flush=True,
+    )
+    return summary
     (output / "beam_results.json").write_text(
         json.dumps(beam_payload, indent=2, sort_keys=True), encoding="utf-8"
     )
@@ -555,7 +620,16 @@ def run_from_config(config):
         "contract_id", context.get("contract_id", "evaluation_contract")
     )
     if search.get("stages"):
-        return _run_staged(config, context)
+        manifest = _run_staged(config, context)
+        manifest["adaptive_analysis"] = _run_adaptive_analysis(
+            config, config.get("output", "results/neuralsieve_prune")
+        )
+        staged_output = Path(config.get("output", "results/neuralsieve_prune"))
+        staged_output.mkdir(parents=True, exist_ok=True)
+        (staged_output / "prune_manifest.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
+        )
+        return manifest
 
     granularity = int(search.get("granularity", 0))
     depth = int(search.get("promotion_depth", search.get("max_depth", 1)))
@@ -734,6 +808,10 @@ def run_from_config(config):
     }
     _write_outputs(output, manifest, {"baseline": baseline_full, "beam": beam, "evaluated": evaluated})
     store.close()
+    manifest["adaptive_analysis"] = _run_adaptive_analysis(config, output)
+    (output / "prune_manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
+    )
     return manifest
 
 
