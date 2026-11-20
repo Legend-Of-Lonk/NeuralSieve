@@ -36,6 +36,7 @@ def main():
     p.add_argument('--top', type=int, default=5)
     p.add_argument('--max-new-tokens', type=int, default=24)
     p.add_argument('--device', choices=('auto', 'cpu', 'cuda'), default='auto')
+    p.add_argument('--model', default='Qwen/Qwen2.5-0.5B-Instruct')
     a = p.parse_args()
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -56,8 +57,8 @@ def main():
     if not selected:
         raise SystemExit('no interactions available')
 
-    tokenizer = AutoTokenizer.from_pretrained('Qwen/Qwen2.5-0.5B-Instruct', local_files_only=True)
-    model = AutoModelForCausalLM.from_pretrained('Qwen/Qwen2.5-0.5B-Instruct', torch_dtype='auto', local_files_only=True).to(device).eval()
+    tokenizer = AutoTokenizer.from_pretrained(a.model, local_files_only=True)
+    model = AutoModelForCausalLM.from_pretrained(a.model, torch_dtype='auto', local_files_only=True).to(device).eval()
     materializer = QwenMaterializer()
     evaluator = ArithmeticScopeEvaluator()
 
