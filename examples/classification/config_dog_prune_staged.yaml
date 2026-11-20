@@ -1,5 +1,7 @@
 runner: neuralsieve.prune:run_from_config
 factory: examples.classification.prune_adapter:build
+device: auto
+allow_device_fallback: true
 model: resnet18_imagenet
 checkpoint: results/model_weights/hub/checkpoints/resnet18-f37072fd.pth
 dataset_root: data/imagenet-mini/imagenet-mini/val

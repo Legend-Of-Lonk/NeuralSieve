@@ -3,20 +3,42 @@ external_projects:
     path: demo/assets/dav2/Depth-Anything-V2
 
 teacher:
-  integration: dav2
   checkpoint: demo/assets/dav2/checkpoints/depth_anything_v2_vits.pth
   model_size: small
-  device: cpu
-  workers: 1
+  device: auto
+  allow_device_fallback: true
 
 dataset:
   type: image_folder
   path: demo/assets/dav2/Depth-Anything-V2/assets/examples
 
-input_spec:
-  modality: image
-  structure: spatial
-  values: continuous
+sample_limit: 5
 
-requirements: {}
-profiles: {}
+task_identifier: depth_real_dav2
+contract_id: dav2_demo_v1
+database: results/demo_dav2_prune.sqlite3
+output: results/demo_dav2_prune
+
+search:
+  granularity: 5
+  screen_samples: all
+  screen_strategy: exhaustive
+  promotion_strategy: exhaustive
+  atomic_budget: 0
+  promote: 32
+  promotion_depth: 2
+  beam_width: 4
+  branch_factor: 8
+  minimum_quality: 0.8
+
+adaptive_refinement:
+  enabled: true
+  metric: evaluator_quality
+  beam_width: 4
+  max_depth: 3
+  top_paths: 10
+  refinement_threshold: 0.6
+  top_refinements: 5
+
+runner: neuralsieve.prune:run_from_config
+factory: examples.depth_real.prune_adapter:build

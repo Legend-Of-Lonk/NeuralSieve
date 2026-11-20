@@ -43,9 +43,10 @@ can explain each stage. Use `--no-pause` for an automated recording or test:
 python -m demo.walkthrough --family smollm --run --clear --no-pause
 ```
 
-The SmolLM and ResNet unified `.prune` demos include the live `--visual` TUI.
-DAV2 and DistilBERT currently use their historical runners, which are listed
-honestly by the walkthrough rather than pretending to support the new TUI.
+All four model-family demos use the same `python -m neuralsieve.prune` entry
+point and can show the live `--visual` TUI. The model-specific code is limited
+to the factory/backend: it loads the model, prepares samples, discovers valid
+structural units, and physically materializes candidates.
 
 For the self-contained DAV2 showcase, download its code and checkpoint with:
 
@@ -57,8 +58,18 @@ python -m demo.walkthrough --family dav2 --run --clear
 The showcase uses the model repository's example images. The original NYU
 configuration remains available for research evaluation.
 
-The showcase uses `demo/dav2_contracts.json`, so it does not depend on the
-historical `results/legacy/` contract database.
+The showcase uses `demo/config_dav2_prune.yaml` and does not depend on the
+historical `results/legacy/` contract database or `run_v11.py`.
+
+For the other unified family demos:
+
+```bash
+python -m demo.walkthrough --family resnet_imagenet
+python -m demo.walkthrough --family distilbert
+```
+
+The DistilBERT demo needs the model and SST-2 validation split available in the
+local Hugging Face cache, or network access on its first run.
 
 The walkthrough writes its generated evaluator and config under
 `demo/walkthrough/`.

@@ -81,16 +81,15 @@ Generated measurements can be reopened and queried with a different profile with
 
 ## V1.1: physical candidate search and catalog
 
-The DAV2 reference workflow can physically materialize whole-block and MLP-group reductions, evaluate every attempted candidate, and retain the measurements in SQLite. An unlimited resumable screening tranche is launched with:
+The DAV2 reference workflow can physically materialize whole-block and MLP-group reductions, evaluate every attempted candidate, and retain the measurements in SQLite. New DAV2 experiments use the same unified runner as the other model families:
 
 ```bash
-python -m examples.depth_real.run_v11 \
-  --config examples/depth_real/config.yaml \
-  --contracts results/legacy/v06_measured_contracts.json \
-  --contract balanced_contract --limit 1 --budget 0 --max-components 3
+python -m neuralsieve.prune \
+  --config demo/config_dav2_prune.yaml \
+  --visual
 ```
 
-`--budget 0` means unlimited for the generated candidate tranche. Re-running the command resumes from cached candidate IDs. Rebuild the fast searchable catalog at any time, including while a search is still adding SQLite records:
+Re-running the command resumes from cached candidate IDs. Rebuild the fast searchable catalog at any time, including while a search is still adding SQLite records:
 
 ```bash
 python -m examples.depth_real.explore_v1 \

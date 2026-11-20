@@ -85,8 +85,8 @@ adaptive_refinement:
 FAMILY_COMMANDS = {
     "smollm": "python -m neuralsieve.prune --config demo/generated_config.yaml --visual",
     "resnet_imagenet": "python -m neuralsieve.prune --config examples/classification/config_dog_prune_staged.yaml --visual",
-    "dav2": "python -m examples.depth_real.run_v11 --config demo/config_dav2.yaml --contracts demo/dav2_contracts.json --contract balanced_contract --limit 5 --budget 0 --max-components 2",
-    "distilbert": "python -m examples.text_sentiment.run_pruning --model distilbert-base-uncased-finetuned-sst-2-english --limit 25 --max-layers 1",
+    "dav2": "python -m neuralsieve.prune --config demo/config_dav2_prune.yaml --visual",
+    "distilbert": "python -m neuralsieve.prune --config demo/config_distilbert_prune.yaml --visual",
 }
 
 FAMILY_EVALUATORS = {
@@ -98,8 +98,8 @@ FAMILY_EVALUATORS = {
 
 FAMILY_CONFIGS = {
     "resnet_imagenet": "examples/classification/config_dog_prune_staged.yaml",
-    "dav2": "demo/config_dav2.yaml",
-    "distilbert": "examples/text_sentiment/config.yaml",
+    "dav2": "demo/config_dav2_prune.yaml",
+    "distilbert": "demo/config_distilbert_prune.yaml",
 }
 
 
@@ -196,8 +196,11 @@ def main():
     if args.clear:
         clear_demo_outputs(root)
         print("Cleared demo workspace and results/demo_walkthrough outputs.")
-    if args.family == "smollm":
+    if args.family in ("smollm", "all"):
         config, evaluator = create_demo_files(root)
+        if args.family == "all":
+            config = None
+            evaluator = None
     else:
         config = Path(FAMILY_CONFIGS[args.family]) if args.family != "all" else None
         evaluator = Path(FAMILY_EVALUATORS[args.family]) if args.family != "all" else None
@@ -235,20 +238,19 @@ def main():
         print("  The all-families view lists each config without opening one.")
     if not args.no_pause:
         input("\nPress Enter to continue...")
-    selected = FAMILY_COMMANDS if args.family == "all" else {args.family: FAMILY_COMMANDS[args.family]}
+    selected = dict(FAMILY_COMMANDS) if args.family == "all" else {args.family: FAMILY_COMMANDS[args.family]}
+    generated_config = root / "generated_config.yaml"
+    if "smollm" in selected and generated_config.exists():
+        selected["smollm"] = f"python -m neuralsieve.prune --config {generated_config} --visual"
     print("\nAvailable model-family commands:")
     for family, command in selected.items():
-        if family == "smollm":
-            command = command.replace("demo/generated_config.yaml", str(config))
         print(f"  [{family}] {command}")
-    if args.family in ("smollm", "resnet_imagenet"):
+    if args.family != "all":
         print("\nThis model-family command includes --visual for the live NeuralSieve TUI.")
-    elif args.family not in ("all",):
-        print("\nThis historical runner does not yet use the unified --visual TUI.")
     if args.run:
         if args.family == "all":
             raise SystemExit("Choose one family when using --run")
-        command = selected[args.family].replace("demo/generated_config.yaml", str(config))
+        command = selected[args.family]
         missing = _missing_prerequisites(args.family)
         if missing:
             setup_hint = "\n\nFor the self-contained DAV2 showcase, run:\n  python -m demo.setup_dav2" if args.family == "dav2" else ""
@@ -269,8 +271,11 @@ def main():
             print("The walkthrough preserved all output produced before the failure.")
             return
 
-        manifest_path = Path("results/demo_walkthrough/prune_manifest.json")
-        summary_path = Path("results/demo_walkthrough/dependency_analysis/adaptive_summary.json")
+        import yaml
+        run_config = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
+        run_output = Path(run_config.get("output", "results/neuralsieve_prune"))
+        manifest_path = run_output / "prune_manifest.json"
+        summary_path = run_output / "dependency_analysis" / "adaptive_summary.json"
         report = "The physical run completed."
         if manifest_path.exists():
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

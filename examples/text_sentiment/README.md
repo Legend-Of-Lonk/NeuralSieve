@@ -13,14 +13,16 @@ pip install transformers datasets
 ## Run
 
 ```bash
-python -m examples.text_sentiment.run \
-  --model distilbert-base-uncased-finetuned-sst-2-english \
-  --limit 25
+python -m neuralsieve.prune \
+  --config demo/config_distilbert_prune.yaml \
+  --visual
 ```
 
 The model and SST-2 samples are downloaded by Hugging Face on first use. The
-experiment writes standardized V1.1-style candidate records under
-`results/text_sentiment/` and generates a searchable catalog.
+experiment writes every candidate to SQLite under
+`results/demo_distilbert_prune.sqlite3` and emits the standard prune manifest.
+The older `run.py` and `run_pruning.py` scripts remain available for historical
+reproduction.
 
 ## Replace the evaluator
 

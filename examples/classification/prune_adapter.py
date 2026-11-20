@@ -12,12 +12,14 @@ from .dog_evaluator import DogRecognitionEvaluator
 class ResNetClassificationBackend:
     name = 'resnet18_torchvision'
 
-    def __init__(self, transform):
+    def __init__(self, transform, device):
         self.transform = transform
+        self.device = device
 
     def predict(self, model, sample):
         with torch.no_grad():
-            return model(sample['image'].unsqueeze(0))[0].detach().cpu().numpy()
+            image = sample['image'].unsqueeze(0).to(self.device)
+            return model(image)[0].detach().cpu().numpy()
 
     def materialize(self, model, component_ids):
         result = copy.deepcopy(model)
@@ -93,7 +95,16 @@ def build(config):
     checkpoint = Path(config.get('checkpoint', 'results/model_weights/hub/checkpoints/resnet18-f37072fd.pth'))
     model = resnet18(weights=None)
     model.load_state_dict(torch.load(checkpoint, map_location='cpu', weights_only=True))
-    model.eval()
+    requested_device = config.get('device', 'auto')
+    device = 'cuda' if requested_device == 'auto' and torch.cuda.is_available() else requested_device
+    if device == 'auto':
+        device = 'cuda' if torch.cuda.is_available() else 'cpu'
+    if device == 'cuda' and not torch.cuda.is_available():
+        if config.get('allow_device_fallback', True):
+            device = 'cpu'
+        else:
+            raise RuntimeError('CUDA was requested for ResNet but is unavailable')
+    model.to(device).eval()
     weights = ResNet18_Weights.DEFAULT
     root = Path(config.get('dataset_root', 'data/imagenet-mini/imagenet-mini/val'))
     dataset = ImageFolder(root)
@@ -105,7 +116,7 @@ def build(config):
     selected = dog[:limit] + non_dog[:limit]
     samples = [{'image': transform(Image.open(path).convert('RGB')), 'label': label, 'path': path} for path, label in selected]
     return {
-        'model': model, 'backend': ResNetClassificationBackend(transform),
+        'model': model, 'backend': ResNetClassificationBackend(transform, device),
         'evaluator': DogRecognitionEvaluator(dog_classes), 'samples': samples,
         'task_identifier': 'imagenet_dog_superclass', 'contract_id': 'dog_recognition_v1',
     }
