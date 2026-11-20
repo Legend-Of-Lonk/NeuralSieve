@@ -89,6 +89,19 @@ FAMILY_COMMANDS = {
     "distilbert": "python -m examples.text_sentiment.run_pruning --model distilbert-base-uncased-finetuned-sst-2-english --limit 25 --max-layers 1",
 }
 
+FAMILY_EVALUATORS = {
+    "smollm": "generated evaluator created by this walkthrough",
+    "resnet_imagenet": "examples/classification/dog_evaluator.py",
+    "dav2": "neuralsieve/depth.py",
+    "distilbert": "examples/text_sentiment/evaluator.py",
+}
+
+FAMILY_CONFIGS = {
+    "resnet_imagenet": "examples/classification/config_dog_prune_staged.yaml",
+    "dav2": "examples/depth_real/config.yaml",
+    "distilbert": "examples/text_sentiment/config.yaml",
+}
+
 
 def create_demo_files(root):
     generated = root / "generated"
@@ -110,6 +123,23 @@ def clear_demo_outputs(root):
         database.unlink()
 
 
+def _missing_prerequisites(family):
+    if family != "dav2":
+        return []
+    import yaml
+    config = yaml.safe_load(Path(FAMILY_CONFIGS[family]).read_text(encoding="utf-8"))
+    project = Path(config["external_projects"]["dav2"]["path"])
+    checkpoint = Path(config["teacher"]["checkpoint"])
+    dataset = Path(config["dataset"]["path"])
+    missing = []
+    for label, path in (("DAV2 external project", project),
+                        ("DAV2 checkpoint", checkpoint),
+                        ("DAV2 dataset", dataset)):
+        if not path.exists():
+            missing.append(f"{label}: {path}")
+    return missing
+
+
 def _step(number, title, body, pause=True):
     print("\n" + "═" * 72)
     print(f"STEP {number} · {title}")
@@ -129,6 +159,7 @@ def _preview(path, lines=18):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--family", choices=["all", *sorted(FAMILY_COMMANDS)], default="smollm")
+    parser.add_argument("--faimly", dest="family", choices=["all", *sorted(FAMILY_COMMANDS)], help=argparse.SUPPRESS)
     parser.add_argument("--run", action="store_true", help="run the generated/current example")
     parser.add_argument("--clear", action="store_true",
                         help="clear only the walkthrough workspace and demo outputs before running")
@@ -141,26 +172,43 @@ def main():
     if args.clear:
         clear_demo_outputs(root)
         print("Cleared demo workspace and results/demo_walkthrough outputs.")
-    config, evaluator = create_demo_files(root)
+    if args.family == "smollm":
+        config, evaluator = create_demo_files(root)
+    else:
+        config = Path(FAMILY_CONFIGS[args.family]) if args.family != "all" else None
+        evaluator = Path(FAMILY_EVALUATORS[args.family]) if args.family != "all" else None
     print("\n" + "═" * 72)
     print("NEURALSIEVE · INTERACTIVE TECH DEMO")
     print("═" * 72)
     print("This walkthrough creates the evaluator, creates the config, launches")
     print("physical pruning, and explains the evidence produced by the search.")
-    _step(1, "Create the user-owned evaluator",
-          "The evaluator defines what NeuralSieve is allowed to preserve.\n"
-          "NeuralSieve does not invent the task objective.\n\n"
-          f"Generated evaluator: {evaluator}\n\nEvaluator source preview:",
-          False)
-    _preview(evaluator)
-    if not args.no_pause:
-        input("\nPress Enter to continue...")
-    _step(2, "Create the experiment config",
+    if args.family == "all":
+        print("\nModel-family evaluator implementations:")
+        for family, path in FAMILY_EVALUATORS.items():
+            print(f"  [{family}] {path}")
+        if not args.no_pause:
+            input("\nPress Enter to continue...")
+    else:
+        _step(1, "Inspect the user-owned evaluator",
+              "The evaluator defines what NeuralSieve is allowed to preserve.\n"
+              "NeuralSieve does not invent the task objective.\n\n"
+              f"Evaluator used by this example: {evaluator}\n\nSource preview:",
+              False)
+        if evaluator.exists():
+            _preview(evaluator, lines=24)
+        else:
+            print("  Evaluator source is supplied by the external model project.")
+        if not args.no_pause:
+            input("\nPress Enter to continue...")
+    _step(2, "Load the experiment config",
           "The config connects the model, backend, evaluator, search budget,\n"
           "granularity, database, and adaptive analysis.\n\n"
-          f"Generated config: {config}\n\nConfig preview:",
+          f"Config used by this example: {config}\n\nConfig preview:",
           False)
-    _preview(config)
+    if config is not None and config.exists():
+        _preview(config)
+    else:
+        print("  The all-families view lists each config without opening one.")
     if not args.no_pause:
         input("\nPress Enter to continue...")
     selected = FAMILY_COMMANDS if args.family == "all" else {args.family: FAMILY_COMMANDS[args.family]}
@@ -169,15 +217,31 @@ def main():
         if family == "smollm":
             command = command.replace("demo/generated_config.yaml", str(config))
         print(f"  [{family}] {command}")
+    if args.family in ("smollm", "resnet_imagenet"):
+        print("\nThis model-family command includes --visual for the live NeuralSieve TUI.")
+    elif args.family not in ("all",):
+        print("\nThis historical runner does not yet use the unified --visual TUI.")
     if args.run:
         if args.family == "all":
             raise SystemExit("Choose one family when using --run")
         command = selected[args.family].replace("demo/generated_config.yaml", str(config))
+        missing = _missing_prerequisites(args.family)
+        if missing:
+            _step(3, "Environment check", "This example cannot run yet because:\n\n" +
+                  "\n".join(f"  - {item}" for item in missing) +
+                  "\n\nUpdate the paths in the example config or install the external assets, then rerun the same walkthrough.",
+                  not args.no_pause)
+            return
         _step(3, "Run the real pruning process",
               "This command performs screening, promotion, physical materialization,\n"
               "beam search, caching, and adaptive dependency analysis:\n\n" + command,
               not args.no_pause)
-        subprocess.run(command.split(), check=True)
+        try:
+            subprocess.run(command.split(), check=True)
+        except subprocess.CalledProcessError as exc:
+            print(f"\nThe example command exited with status {exc.returncode}.")
+            print("The walkthrough preserved all output produced before the failure.")
+            return
 
         manifest_path = Path("results/demo_walkthrough/prune_manifest.json")
         summary_path = Path("results/demo_walkthrough/dependency_analysis/adaptive_summary.json")

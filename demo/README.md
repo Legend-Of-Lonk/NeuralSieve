@@ -43,6 +43,10 @@ can explain each stage. Use `--no-pause` for an automated recording or test:
 python -m demo.walkthrough --family smollm --run --clear --no-pause
 ```
 
+The SmolLM and ResNet unified `.prune` demos include the live `--visual` TUI.
+DAV2 and DistilBERT currently use their historical runners, which are listed
+honestly by the walkthrough rather than pretending to support the new TUI.
+
 The walkthrough writes its generated evaluator and config under
 `demo/walkthrough/`.
 
