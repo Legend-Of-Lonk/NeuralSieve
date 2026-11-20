@@ -1,4 +1,5 @@
 """User-owned Qwen adapter for the generic ``neuralsieve.prune`` command."""
+import importlib
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -48,6 +49,12 @@ def build(config):
     tokenizer = AutoTokenizer.from_pretrained(model_name, local_files_only=offline)
     model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype='auto', local_files_only=offline).to(device).eval()
     backend = QwenPruneBackend(tokenizer, QwenMaterializer(), device, int(config.get('max_new_tokens', 24)))
-    return {'model': model, 'backend': backend, 'evaluator': ArithmeticScopeEvaluator(),
+    evaluator_spec = config.get('evaluator')
+    if evaluator_spec:
+        module_name, class_name = evaluator_spec.split(':', 1)
+        evaluator = getattr(importlib.import_module(module_name), class_name)()
+    else:
+        evaluator = ArithmeticScopeEvaluator()
+    return {'model': model, 'backend': backend, 'evaluator': evaluator,
             'samples': EXPANDED_PROMPTS, 'task_identifier': 'llm_exact_arithmetic_v2',
             'contract_id': 'exact_arithmetic_v2'}

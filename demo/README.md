@@ -20,6 +20,25 @@ evaluator for another task or model family.
 
 ## First run
 
+To walk a new user through evaluator creation, config creation, backend choice,
+and the commands for every included model family:
+
+```bash
+python -m demo.walkthrough --family all
+```
+
+For the fully generated SmolLM demo, use `--run` to launch the real search:
+
+```bash
+python -m demo.walkthrough --family smollm --run --clear
+```
+
+`--clear` removes only the walkthrough's generated files, database, and result
+directory. It does not touch any other NeuralSieve experiment.
+
+The walkthrough writes its generated evaluator and config under
+`demo/walkthrough/`.
+
 From the repository root on a machine with the model cached:
 
 ```bash

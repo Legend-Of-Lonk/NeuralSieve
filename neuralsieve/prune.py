@@ -130,14 +130,19 @@ class _VisualConsole:
         if count <= 16:
             indices = list(range(count))
         else:
-            indices = list(range(5)) + list(range(count - 3, count))
+            selected = set(range(5)) | set(range(count - 3, count))
+            if self.current_layer is not None and 0 <= self.current_layer < count:
+                selected.add(self.current_layer)
+            indices = sorted(selected)
         nodes = []
+        previous = None
         for index in indices:
+            if previous is not None and index > previous + 1:
+                nodes.append("···")
             marker = "◉" if index == self.current_layer else "○"
             color = "\033[1;33m" if index == self.current_layer else "\033[0;36m"
             nodes.append(f"{color}{marker}{index:02d}\033[0m")
-        if count > 16:
-            nodes.insert(5, "···")
+            previous = index
         return "INPUT ─ " + " ─ ".join(nodes) + " ─ OUTPUT"
 
     def show(self, *args, **kwargs):
