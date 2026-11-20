@@ -34,10 +34,17 @@ def main():
                         help="groups of four prompts; 25 gives 100 total")
     parser.add_argument("--offset", type=int, default=0,
                         help="start at a different arithmetic prompt index for an independent split")
+    parser.add_argument("--extra-components", default="",
+                        help="additional components to test on top of the conditional base")
+    parser.add_argument("--only-extra", action="store_true",
+                        help="skip source candidates and evaluate only the extra combination")
     args = parser.parse_args()
 
     source = json.loads(Path(args.source).read_text(encoding="utf-8"))
     base_components = list(source.get("base_components") or [])
+    extra_components = [
+        value.strip() for value in args.extra_components.split(",") if value.strip()
+    ]
     candidates = [record for record in source.get("records", []) if not record.get("error")]
     samples = validation_prompts(args.prompt_groups, args.offset)
 
@@ -80,8 +87,11 @@ def main():
     evaluations = []
     states = [("untouched", [])]
     states.append(("conditional_base", base_components))
-    for index, record in enumerate(candidates):
-        states.append((f"candidate_{index:03d}", record["removed_components"]))
+    if extra_components:
+        states.append(("base_plus_extra", base_components + extra_components))
+    if not args.only_extra:
+        for index, record in enumerate(candidates):
+            states.append((f"candidate_{index:03d}", record["removed_components"]))
 
     for label, removed in states:
         candidate, cost = materializer.materialize(model, removed)
