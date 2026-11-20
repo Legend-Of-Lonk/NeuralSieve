@@ -248,7 +248,7 @@ def _run_adaptive_analysis(config, output):
         threshold=float(adaptive.get("refinement_threshold", 0.6)),
         top_k=int(adaptive.get("top_refinements", 10)),
     )
-    export_analysis(analysis_output, graph, paths, decisions)
+    export_analysis(graph, paths, decisions, analysis_output)
     summary = {
         "output": str(analysis_output),
         "nodes": len(graph.nodes),
