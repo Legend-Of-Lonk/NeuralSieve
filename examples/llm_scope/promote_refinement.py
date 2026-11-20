@@ -39,6 +39,10 @@ def main():
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
     parser.add_argument("--max-new-tokens", type=int, default=16)
     parser.add_argument("--depth", type=int, default=3, help="largest promoted combination")
+    parser.add_argument("--combination-size", type=int,
+                        help="test exactly this many promoted units")
+    parser.add_argument("--base-components",
+                        help="comma-separated override for the source base components")
     parser.add_argument("--min-drop", type=float, default=0.01,
                         help="minimum conditional quality drop identifying a sensitive unit")
     parser.add_argument("--max-candidates", type=int, default=200)
@@ -46,6 +50,8 @@ def main():
 
     source = json.loads(Path(args.source).read_text(encoding="utf-8"))
     base_components = list(source.get("base_components") or [])
+    if args.base_components:
+        base_components = [value.strip() for value in args.base_components.split(",") if value.strip()]
     baseline_quality = source["baseline_metrics"]["evaluator_quality"]
     sensitive = []
     for record in source.get("records", []):
@@ -56,11 +62,13 @@ def main():
         drop = baseline_quality - metrics["evaluator_quality"]
         if drop >= args.min_drop:
             sensitive.append(component[0])
-    sensitive = sorted(set(sensitive))
+    sensitive = sorted(set(sensitive) - set(base_components))
     if not sensitive:
         raise SystemExit("No sensitive units found; lower --min-drop or inspect the source file")
-    if args.depth < 2:
+    if args.depth < 1:
         raise SystemExit("--depth must be at least 2")
+    if args.combination_size is not None and not 1 <= args.combination_size <= args.depth:
+        raise SystemExit("--combination-size must be between 1 and --depth")
 
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -129,7 +137,8 @@ def main():
     )
 
     combinations = []
-    for size in range(2, args.depth + 1):
+    sizes = [args.combination_size] if args.combination_size is not None else range(2, args.depth + 1)
+    for size in sizes:
         combinations.extend(itertools.combinations(sensitive, size))
     combinations = combinations[:args.max_candidates]
     print("base_components", base_components, "sensitive_units", len(sensitive),
