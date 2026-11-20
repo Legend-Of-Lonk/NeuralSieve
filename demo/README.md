@@ -57,6 +57,9 @@ python -m demo.walkthrough --family dav2 --run --clear
 The showcase uses the model repository's example images. The original NYU
 configuration remains available for research evaluation.
 
+The showcase uses `demo/dav2_contracts.json`, so it does not depend on the
+historical `results/legacy/` contract database.
+
 The walkthrough writes its generated evaluator and config under
 `demo/walkthrough/`.
 

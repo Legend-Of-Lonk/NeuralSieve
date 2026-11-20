@@ -85,7 +85,7 @@ adaptive_refinement:
 FAMILY_COMMANDS = {
     "smollm": "python -m neuralsieve.prune --config demo/generated_config.yaml --visual",
     "resnet_imagenet": "python -m neuralsieve.prune --config examples/classification/config_dog_prune_staged.yaml --visual",
-    "dav2": "python -m examples.depth_real.run_v11 --config demo/config_dav2.yaml --contract balanced_contract --limit 5 --budget 0 --max-components 2",
+    "dav2": "python -m examples.depth_real.run_v11 --config demo/config_dav2.yaml --contracts demo/dav2_contracts.json --contract balanced_contract --limit 5 --budget 0 --max-components 2",
     "distilbert": "python -m examples.text_sentiment.run_pruning --model distilbert-base-uncased-finetuned-sst-2-english --limit 25 --max-layers 1",
 }
 
