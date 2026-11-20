@@ -9,10 +9,10 @@ from .evaluator import ArithmeticScopeEvaluator
 from .qwen_materializer import QwenMaterializer
 
 
-def validation_prompts(count):
+def validation_prompts(count, offset=0):
     """Create reproducible integer arithmetic prompts, balanced by operation."""
     operations = []
-    for index in range(count):
+    for index in range(offset, offset + count):
         a = 17 + index * 13
         b = 3 + index * 7
         operations.append((f"Calculate {a} + {b}. Return only the integer result.", a + b))
@@ -32,12 +32,14 @@ def main():
     parser.add_argument("--max-new-tokens", type=int, default=16)
     parser.add_argument("--prompt-groups", type=int, default=25,
                         help="groups of four prompts; 25 gives 100 total")
+    parser.add_argument("--offset", type=int, default=0,
+                        help="start at a different arithmetic prompt index for an independent split")
     args = parser.parse_args()
 
     source = json.loads(Path(args.source).read_text(encoding="utf-8"))
     base_components = list(source.get("base_components") or [])
     candidates = [record for record in source.get("records", []) if not record.get("error")]
-    samples = validation_prompts(args.prompt_groups)
+    samples = validation_prompts(args.prompt_groups, args.offset)
 
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -100,6 +102,7 @@ def main():
         "model": args.model,
         "source": args.source,
         "prompt_count": len(samples),
+        "prompt_offset": args.offset,
         "base_components": base_components,
         "evaluations": evaluations,
         "evidence_status": "directly_measured_large_split_validation",
