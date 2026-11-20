@@ -25,6 +25,13 @@ class _VisualConsole:
     """Small dependency-free terminal dashboard for an active prune run."""
 
     def __init__(self):
+        self.width = 68
+        self.layer_count = 0
+        self.current_layer = None
+        self.granularity = "—"
+        self.resolution = "backend-defined"
+        self.current_kind = "—"
+        self.event_count = 0
         self.phase = "starting"
         self.last = "Loading NeuralSieve"
         self.events = []
@@ -34,8 +41,28 @@ class _VisualConsole:
             "evaluated": "—", "protected": "0", "paths": "—",
         }
 
+    def configure(self, model, backend, granularity=0):
+        """Read only the coarse shape needed for the illustrative diagram."""
+        self.granularity = str(granularity)
+        capabilities = backend.capabilities() if hasattr(backend, "capabilities") else {}
+        levels = capabilities.get("granularity_levels", {})
+        level_items = sorted(((int(key), value) for key, value in levels.items()), key=lambda item: item[0])
+        self.resolution = " → ".join(value for level, value in level_items if level <= int(granularity)) or "backend-defined"
+        for attribute in ("layers", "blocks"):
+            container = getattr(getattr(model, "model", model), attribute, None)
+            if container is not None:
+                try:
+                    self.layer_count = len(container)
+                    break
+                except TypeError:
+                    pass
+        if not self.layer_count:
+            capabilities = backend.capabilities() if hasattr(backend, "capabilities") else {}
+            self.layer_count = int(capabilities.get("layer_count", 0))
+
     def _update(self, message):
         text = str(message)
+        self.event_count += 1
         self.last = text
         self.events.append(text)
         self.events = self.events[-5:]
@@ -60,6 +87,17 @@ class _VisualConsole:
             self.fields["screened"] = "active"
         if "protected components" in lower:
             self.fields["protected"] = text.count("model.")
+        layer_match = re.search(r"model\.layers\[(\d+)\]", text)
+        if layer_match:
+            self.current_layer = int(layer_match.group(1))
+        if ".self_attn.group[" in text:
+            self.current_kind = "attention group"
+        elif ".mlp.unit" in text:
+            self.current_kind = "neuron unit"
+        elif ".mlp.group[" in text:
+            self.current_kind = "MLP group"
+        elif layer_match:
+            self.current_kind = "whole layer"
         if "beam_step" in lower and "candidates" in lower:
             match = re.search(r"beam_step\s+(\d+).*best_quality\s+([^ ]+).*best_compression\s+([^ ]+)", text)
             if match:
@@ -71,31 +109,64 @@ class _VisualConsole:
             if match:
                 self.fields["paths"] = f"{match.group(3)} paths / {match.group(4)} refinements"
 
+    @staticmethod
+    def _visible_length(text):
+        return len(re.sub(r"\033\[[0-9;]*m", "", text))
+
+    def _row(self, text, color=""):
+        text = str(text)
+        raw = re.sub(r"\033\[[0-9;]*m", "", text)
+        rendered = text if len(raw) <= self.width else raw[: self.width]
+        padding = " " * max(0, self.width - len(raw))
+        reset = "\033[0m" if color else ""
+        if color:
+            rendered = f"{color}{raw}{reset}"
+        return f"│ {rendered}{padding} │"
+
+    def _architecture(self):
+        if not self.layer_count:
+            return "architecture unavailable"
+        count = self.layer_count
+        if count <= 16:
+            indices = list(range(count))
+        else:
+            indices = list(range(5)) + list(range(count - 3, count))
+        nodes = []
+        for index in indices:
+            marker = "◉" if index == self.current_layer else "○"
+            color = "\033[1;33m" if index == self.current_layer else "\033[0;36m"
+            nodes.append(f"{color}{marker}{index:02d}\033[0m")
+        if count > 16:
+            nodes.insert(5, "···")
+        return "INPUT ─ " + " ─ ".join(nodes) + " ─ OUTPUT"
+
     def show(self, *args, **kwargs):
         message = " ".join(str(arg) for arg in args)
         self._update(message)
-        lines = [
-            "\033[2J\033[H",
-            "╭──────────────────────────────────────────────────────────────╮",
-            "│ NeuralSieve · task-aware structural specialization            │",
-            "├──────────────────────────────────────────────────────────────┤",
-            f"│ Phase       {self.phase:<48}│",
-            f"│ Baseline    {self.fields['baseline']:<48}│",
-            f"│ Beam step   {self.fields['step']:<48}│",
-            f"│ Best quality{self.fields['quality']:<48}│",
-            f"│ Best removed{self.fields['compression']:<48}│",
-            f"│ Protected   {str(self.fields['protected']):<48}│",
-            f"│ Paths       {self.fields['paths']:<48}│",
-            "├──────────────────────────────────────────────────────────────┤",
-            f"│ Now: {self.last[:55]:<55}│",
-            "├──────────────────────────────────────────────────────────────┤",
-            "│ Recent activity                                                │",
-        ]
-        lines.extend(f"│  {event[:58]:<58}│" for event in self.events)
-        lines.extend([
-            "╰──────────────────────────────────────────────────────────────╯",
-            "Ctrl-C stops the run; measured candidates already remain in the DB.",
-        ])
+        border = "╭" + "─" * (self.width + 2) + "╮"
+        divider = "├" + "─" * (self.width + 2) + "┤"
+        lines = ["\033[2J\033[H", border]
+        lines.append(self._row("NeuralSieve · task-aware structural specialization", "\033[1;35m"))
+        lines.append(divider)
+        lines.append(self._row(f"Phase        {self.phase}", "\033[1;36m"))
+        lines.append(self._row(f"Baseline     {self.fields['baseline']}"))
+        lines.append(self._row(f"Beam step    {self.fields['step']}"))
+        lines.append(self._row(f"Best quality {self.fields['quality']}", "\033[1;32m"))
+        lines.append(self._row(f"Best removed {self.fields['compression']}", "\033[1;32m"))
+        lines.append(self._row(f"Protected    {self.fields['protected']}"))
+        lines.append(self._row(f"Paths        {self.fields['paths']}"))
+        lines.append(self._row(f"Granularity  {self.granularity}/10 · {self.current_kind}"))
+        lines.append(divider)
+        lines.append(self._row("Architecture · current probe highlighted", "\033[1;34m"))
+        lines.append(self._row(self._architecture()))
+        lines.append(self._row(f"Resolution   {self.resolution}"))
+        lines.append(self._row("◉ current component under evaluation   ○ other component", "\033[0;33m"))
+        lines.append(divider)
+        lines.append(self._row(f"Now: {self.last}", "\033[1;33m"))
+        lines.append(divider)
+        lines.append(self._row("Recent activity", "\033[1;34m"))
+        lines.extend(self._row(f"  {event}") for event in self.events)
+        lines.extend([border, "Ctrl-C stops the run; measured candidates remain in SQLite."])
         builtins.print("\n".join(lines), end="", flush=True)
 
 
@@ -731,6 +802,10 @@ def run_from_config(config):
     context = _load(config["factory"])(config)
     model = context["model"]
     backend = context["backend"]
+    if _VISUAL_CONSOLE is not None:
+        _VISUAL_CONSOLE.configure(
+            model, backend, (config.get("search", {}) or {}).get("granularity", 0)
+        )
     evaluator = context["evaluator"]
     samples = list(context["samples"])
     search = config.get("search", {})
