@@ -147,6 +147,9 @@ def _missing_prerequisites(family):
         return [f"Python package {package} is not installed" for package in missing]
     if family != "dav2":
         return []
+    import importlib.util
+    if importlib.util.find_spec("cv2") is None:
+        return ["Python package opencv-python-headless is not installed (provides cv2)"]
     import yaml
     config = yaml.safe_load(Path(FAMILY_CONFIGS[family]).read_text(encoding="utf-8"))
     project = Path(config["external_projects"]["dav2"]["path"])
