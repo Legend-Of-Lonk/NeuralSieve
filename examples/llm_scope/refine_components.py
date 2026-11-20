@@ -45,7 +45,8 @@ def _children(materializer, model, layers, include_attention=True, include_mlp=T
     return components
 
 
-def _candidate_hash(contract_id, sample_count, component):
+def _candidate_hash(contract_id, sample_count, components):
+    components = sorted(components)
     configuration = {
         "schema_version": "1.1.0",
         "contract_id": contract_id,
@@ -53,7 +54,7 @@ def _candidate_hash(contract_id, sample_count, component):
         "modifications": [{
             "component_id": component,
             "modification_type": "physical_structural_reduction",
-        }],
+        } for component in components],
     }
     return hashlib.sha256(json.dumps(configuration, sort_keys=True).encode()).hexdigest()[:20]
 
@@ -63,6 +64,11 @@ def main():
     parser.add_argument("--model", default="HuggingFaceTB/SmolLM2-360M-Instruct")
     parser.add_argument("--decisions", required=True, help="dependency/refinement_decisions.json")
     parser.add_argument("--layers", help="comma-separated override, e.g. 6,4")
+    parser.add_argument(
+        "--base-components",
+        default="",
+        help="comma-separated components to remove before probing each child",
+    )
     parser.add_argument("--database", default="results/databases/targeted_refinement.sqlite3")
     parser.add_argument("--output", default="results/targeted_refinement")
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
@@ -118,7 +124,13 @@ def main():
             ).strip())
         return outputs
 
-    references = generate(model)
+    base_components = [value.strip() for value in args.base_components.split(",") if value.strip()]
+    base_model, base_materialization = materializer.materialize(model, base_components) if base_components else (model, {
+        "parameter_count_after": sum(parameter.numel() for parameter in model.parameters()),
+        "parameter_equivalent_removed": 0,
+        "compression_fraction": 0.0,
+    })
+    references = generate(base_model)
     baseline_metrics = evaluator.evaluate(references, references, samples)
     before = sum(parameter.numel() for parameter in model.parameters())
     Path(args.database).parent.mkdir(parents=True, exist_ok=True)
@@ -126,11 +138,11 @@ def main():
     add_physical_candidate(
         store,
         {
-            "removed_components": [],
+            "removed_components": base_components,
             "parameter_count_before": before,
-            "parameter_count_after": before,
-            "parameter_equivalent_removed": 0,
-            "compression_fraction": 0.0,
+            "parameter_count_after": base_materialization["parameter_count_after"],
+            "parameter_equivalent_removed": base_materialization["parameter_equivalent_removed"],
+            "compression_fraction": base_materialization["compression_fraction"],
             "metrics": baseline_metrics,
             "evaluator_quality_score": baseline_metrics["evaluator_quality"],
             "physical_materialization": {
@@ -141,13 +153,14 @@ def main():
         task_identifier=task_id,
         contract_id=contract_id,
         sample_count=len(samples),
-        evidence_status="directly_measured_refinement_baseline",
+        evidence_status="directly_measured_conditional_baseline" if base_components else "directly_measured_refinement_baseline",
         provenance={
             "model": args.model,
             "device": str(device),
             "evaluator_version": evaluator.version,
             "refinement_layers": layers,
             "refinement_source": str(args.decisions),
+            "base_components": base_components,
         },
     )
 
@@ -161,23 +174,26 @@ def main():
     output_records = []
     pending = [
         component for component in components
-        if not store.has(_candidate_hash(contract_id, len(samples), component))
+        if not store.has(_candidate_hash(contract_id, len(samples), base_components + [component]))
     ]
     print("refinement_layers", layers, "children", len(components), "pending", len(pending), flush=True)
     for index, component in enumerate(pending, 1):
         try:
-            altered, materialization = materializer.materialize(model, [component])
+            removed_components = base_components + [component]
+            altered, materialization = materializer.materialize(model, removed_components)
             metrics = evaluator.evaluate(references, generate(altered), samples)
             layer_match = re.search(r"layers\[(\d+)\]", component)
             parent_component = f"model.layers[{layer_match.group(1)}]" if layer_match else None
             item = {
-                "removed_components": [component],
+                "removed_components": removed_components,
                 "parameter_count_before": before,
                 "parameter_count_after": materialization["parameter_count_after"],
                 "parameter_equivalent_removed": materialization["parameter_equivalent_removed"],
                 "compression_fraction": materialization["compression_fraction"],
                 "metrics": metrics,
                 "evaluator_quality_score": metrics["evaluator_quality"],
+                "base_state_metrics": baseline_metrics,
+                "conditional_degradation": baseline_metrics["evaluator_quality"] - metrics["evaluator_quality"],
                 "physical_materialization": materialization,
             }
             candidate_id = add_physical_candidate(
@@ -194,6 +210,8 @@ def main():
                     "refinement_layers": layers,
                     "refinement_source": str(args.decisions),
                     "parent_component": parent_component,
+                    "base_components": base_components,
+                    "evidence_status_detail": "directly_measured_conditional_child" if base_components else "directly_measured_refinement_child",
                 },
             )
             output_records.append({"candidate_id": candidate_id, **item})
@@ -201,7 +219,7 @@ def main():
                   round(materialization["compression_fraction"] * 100, 3), component, flush=True)
         except (RuntimeError, ValueError) as exc:
             output_records.append({
-                "removed_components": [component],
+                "removed_components": base_components + [component],
                 "error": f"{type(exc).__name__}: {exc}",
                 "evidence_status": "materialization_failed",
             })
@@ -212,6 +230,7 @@ def main():
     (output / "refinement_results.json").write_text(json.dumps({
         "model": args.model,
         "layers": layers,
+        "base_components": base_components,
         "components": components,
         "baseline_metrics": baseline_metrics,
         "records": output_records,
