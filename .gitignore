@@ -34,6 +34,10 @@ htmlcov/
 tmp/
 temp/
 
+# Local agent instructions and research context
+AGENTS.md
+NEURALSIEVE_RESEARCH_CONTEXT.md
+
 # Downloaded datasets, checkpoints, and model caches
 data/
 models/
