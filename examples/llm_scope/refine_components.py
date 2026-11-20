@@ -168,6 +168,8 @@ def main():
         try:
             altered, materialization = materializer.materialize(model, [component])
             metrics = evaluator.evaluate(references, generate(altered), samples)
+            layer_match = re.search(r"layers\[(\d+)\]", component)
+            parent_component = f"model.layers[{layer_match.group(1)}]" if layer_match else None
             item = {
                 "removed_components": [component],
                 "parameter_count_before": before,
@@ -191,7 +193,7 @@ def main():
                     "evaluator_version": evaluator.version,
                     "refinement_layers": layers,
                     "refinement_source": str(args.decisions),
-                    "parent_component": f"model.layers[{re.search(r'layers\\[(\\d+)\\]', component).group(1)}]",
+                    "parent_component": parent_component,
                 },
             )
             output_records.append({"candidate_id": candidate_id, **item})
