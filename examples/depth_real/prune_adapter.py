@@ -18,9 +18,23 @@ class DAV2PruneBackend:
         self.output_adapter = output_adapter
         self.materializer = materializer
         self.device = device
+        self._reported_device = False
 
     def predict(self, model, sample):
         prepared = self.input_adapter.adapt(sample["image"] if isinstance(sample, dict) else sample)
+        # Deep-copied candidates normally retain their CUDA placement, but make
+        # the backend boundary explicit so a materializer cannot accidentally
+        # return a CPU candidate while the input adapter is on CUDA.
+        parameter = next(model.parameters(), None)
+        if parameter is not None and parameter.device != prepared["tensor"].device:
+            model = model.to(prepared["tensor"].device)
+        if not self._reported_device:
+            parameter_device = next(model.parameters()).device if parameter is not None else "unknown"
+            print(
+                f"DAV2 inference devices: model={parameter_device} input={prepared['tensor'].device}",
+                flush=True,
+            )
+            self._reported_device = True
         with torch.no_grad():
             depth = model(prepared["tensor"])
         depth = torch.nn.functional.interpolate(
@@ -39,7 +53,7 @@ class DAV2PruneBackend:
         metadata.setdefault(
             "compression_fraction", (before - after) / before if before else 0.0
         )
-        return altered.eval(), metadata
+        return altered.to(self.device).eval(), metadata
 
     def discover_components(self, model, granularity=0):
         types = ("transformer_block",) if granularity <= 1 else ("transformer_block", "mlp_group")
