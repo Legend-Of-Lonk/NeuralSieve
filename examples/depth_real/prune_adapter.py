@@ -66,6 +66,7 @@ def build(config):
         device=teacher.get("device", "auto"),
         allow_device_fallback=teacher.get("allow_device_fallback", False),
     )
+    print(f"DAV2 device: {loaded.device}", flush=True)
     samples = list(ImageFolderDataset(config["dataset"]["path"]))
     return {
         "model": loaded.model,

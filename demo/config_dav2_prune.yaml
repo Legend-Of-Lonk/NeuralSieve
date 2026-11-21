@@ -8,8 +8,8 @@ external_projects:
 teacher:
   checkpoint: demo/assets/dav2/checkpoints/depth_anything_v2_vits.pth
   model_size: small
-  device: auto
-  allow_device_fallback: true
+  device: cuda
+  allow_device_fallback: false
 
 dataset:
   type: image_folder
