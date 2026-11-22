@@ -1,0 +1,36 @@
+runner: neuralsieve.prune:run_from_config
+factory: examples.classification.prune_adapter:build
+
+model: resnet18_imagenet
+checkpoint: results/model_weights/hub/checkpoints/resnet18-f37072fd.pth
+dataset_root: data/imagenet-mini/imagenet-mini/val
+samples_per_class: 25
+device: auto
+allow_device_fallback: true
+
+task_identifier: imagenet_dog_superclass
+contract_id: dog_recognition_demo_v1
+database: results/demo_resnet_prune.sqlite3
+output: results/demo_resnet_prune
+
+search:
+  granularity: 10
+  screen_samples: all
+  screen_strategy: exhaustive
+  promotion_strategy: high_recall
+  keep_top_per_region: 2
+  atomic_budget: 0
+  promote: 16
+  promotion_depth: 3
+  beam_width: 4
+  branch_factor: 8
+  minimum_quality: 0.8
+
+adaptive_refinement:
+  enabled: true
+  metric: evaluator_quality
+  beam_width: 4
+  max_depth: 3
+  top_paths: 10
+  refinement_threshold: 0.6
+  top_refinements: 5

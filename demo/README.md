@@ -68,6 +68,13 @@ python -m demo.walkthrough --family resnet_imagenet
 python -m demo.walkthrough --family distilbert
 ```
 
+The direct commands are:
+
+```bash
+python -m neuralsieve.prune --config demo/config_resnet_prune.yaml --visual
+python -m neuralsieve.prune --config demo/config_distilbert_prune.yaml --visual
+```
+
 The DistilBERT demo needs the model and SST-2 validation split available in the
 local Hugging Face cache, or network access on its first run.
 

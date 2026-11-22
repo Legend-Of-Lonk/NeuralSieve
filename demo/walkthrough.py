@@ -47,7 +47,7 @@ factory: examples.llm_scope.prune_adapter:build
 evaluator: demo.generated.evaluator:DemoArithmeticEvaluator
 
 model: HuggingFaceTB/SmolLM2-360M-Instruct
-device: cuda
+device: auto
 offline: true
 max_new_tokens: 16
 
@@ -84,7 +84,7 @@ adaptive_refinement:
 
 FAMILY_COMMANDS = {
     "smollm": "python -m neuralsieve.prune --config demo/generated_config.yaml --visual",
-    "resnet_imagenet": "python -m neuralsieve.prune --config examples/classification/config_dog_prune_staged.yaml --visual",
+    "resnet_imagenet": "python -m neuralsieve.prune --config demo/config_resnet_prune.yaml --visual",
     "dav2": "python -m neuralsieve.prune --config demo/config_dav2_prune.yaml --visual",
     "distilbert": "python -m neuralsieve.prune --config demo/config_distilbert_prune.yaml --visual",
 }
@@ -92,12 +92,12 @@ FAMILY_COMMANDS = {
 FAMILY_EVALUATORS = {
     "smollm": "generated evaluator created by this walkthrough",
     "resnet_imagenet": "examples/classification/dog_evaluator.py",
-    "dav2": "neuralsieve/depth.py",
+    "dav2": "examples/depth_real/prune_adapter.py",
     "distilbert": "examples/text_sentiment/evaluator.py",
 }
 
 FAMILY_CONFIGS = {
-    "resnet_imagenet": "examples/classification/config_dog_prune_staged.yaml",
+    "resnet_imagenet": "demo/config_resnet_prune.yaml",
     "dav2": "demo/config_dav2_prune.yaml",
     "distilbert": "demo/config_distilbert_prune.yaml",
 }
@@ -118,12 +118,23 @@ def create_demo_files(root):
 
 def clear_demo_outputs(root):
     """Clear only files owned by this walkthrough's default demo run."""
-    for path in (root, Path("demo/generated"), Path("results/demo_walkthrough")):
+    for path in (
+        root,
+        Path("demo/generated"),
+        Path("results/demo_walkthrough"),
+        Path("results/demo_walkthrough.sqlite3"),
+        Path("results/demo_resnet_prune"),
+        Path("results/demo_resnet_prune.sqlite3"),
+        Path("results/demo_dav2_prune_v2"),
+        Path("results/demo_dav2_prune_v2.sqlite3"),
+        Path("results/demo_distilbert_prune"),
+        Path("results/demo_distilbert_prune.sqlite3"),
+    ):
         if path.exists():
-            shutil.rmtree(path)
-    database = Path("results/demo_walkthrough.sqlite3")
-    if database.exists():
-        database.unlink()
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
 
 
 def _missing_prerequisites(family):
@@ -152,10 +163,16 @@ def _missing_prerequisites(family):
         return ["Python package opencv-python-headless is not installed (provides cv2)"]
     import yaml
     config = yaml.safe_load(Path(FAMILY_CONFIGS[family]).read_text(encoding="utf-8"))
+    missing = []
+    try:
+        import torch
+        if config.get("teacher", {}).get("device") == "cuda" and not torch.cuda.is_available():
+            missing.append("CUDA is required by the DAV2 demo but torch.cuda.is_available() is false")
+    except ImportError:
+        missing.append("Python package torch is not installed")
     project = Path(config["external_projects"]["dav2"]["path"])
     checkpoint = Path(config["teacher"]["checkpoint"])
     dataset = Path(config["dataset"]["path"])
-    missing = []
     for label, path in (("DAV2 external project", project),
                         ("DAV2 checkpoint", checkpoint),
                         ("DAV2 dataset", dataset)):

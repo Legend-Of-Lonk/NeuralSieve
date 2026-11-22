@@ -2,7 +2,7 @@ runner: neuralsieve.prune:run_from_config
 factory: examples.llm_scope.prune_adapter:build
 
 model: HuggingFaceTB/SmolLM2-360M-Instruct
-device: cuda
+device: auto
 offline: true
 max_new_tokens: 16
 
