@@ -234,6 +234,9 @@ def _candidate_id(contract_id, sample_count, component_ids):
 
 
 def _predict(backend, model, samples):
+    predict_batch = getattr(backend, "predict_batch", None)
+    if callable(predict_batch):
+        return list(predict_batch(model, samples))
     return [backend.predict(model, sample) for sample in samples]
 
 

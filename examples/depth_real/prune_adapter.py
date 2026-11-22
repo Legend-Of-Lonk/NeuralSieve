@@ -13,34 +13,78 @@ from neuralsieve.loaders import DAV2InputAdapter, DAV2Loader, DAV2OutputAdapter
 class DAV2PruneBackend:
     name = "dav2"
 
-    def __init__(self, input_adapter, output_adapter, materializer, device):
+    def __init__(self, input_adapter, output_adapter, materializer, device, batch_size=4):
         self.input_adapter = input_adapter
         self.output_adapter = output_adapter
         self.materializer = materializer
         self.device = device
+        self.batch_size = max(1, int(batch_size))
         self._reported_device = False
 
-    def predict(self, model, sample):
-        prepared = self.input_adapter.adapt(sample["image"] if isinstance(sample, dict) else sample)
-        # Deep-copied candidates normally retain their CUDA placement, but make
-        # the backend boundary explicit so a materializer cannot accidentally
-        # return a CPU candidate while the input adapter is on CUDA.
+    def _prepare(self, sample):
+        return self.input_adapter.adapt(
+            sample["image"] if isinstance(sample, dict) else sample
+        )
+
+    def _report_devices(self, model, tensor):
         parameter = next(model.parameters(), None)
-        if parameter is not None and parameter.device != prepared["tensor"].device:
-            model = model.to(prepared["tensor"].device)
+        if parameter is not None and parameter.device != tensor.device:
+            model = model.to(tensor.device)
         if not self._reported_device:
             parameter_device = next(model.parameters()).device if parameter is not None else "unknown"
             print(
-                f"DAV2 inference devices: model={parameter_device} input={prepared['tensor'].device}",
+                f"DAV2 inference devices: model={parameter_device} input={tensor.device} "
+                f"batch_size={self.batch_size}",
                 flush=True,
             )
             self._reported_device = True
+        return model
+
+    def predict(self, model, sample):
+        prepared = self._prepare(sample)
+        # Deep-copied candidates normally retain their CUDA placement, but make
+        # the backend boundary explicit so a materializer cannot accidentally
+        # return a CPU candidate while the input adapter is on CUDA.
+        model = self._report_devices(model, prepared["tensor"])
         with torch.no_grad():
             depth = model(prepared["tensor"])
         depth = torch.nn.functional.interpolate(
             depth[:, None], prepared["original_size"], mode="bilinear", align_corners=True
         )[0, 0].detach().cpu().numpy()
         return self.output_adapter.adapt(depth)
+
+    def predict_batch(self, model, samples):
+        """Run same-shaped DAV2 inputs together while preserving sample order.
+
+        DAV2's aspect-preserving preprocessing can produce different spatial
+        sizes. We therefore batch only compatible tensors; this avoids padding
+        or resizing changes that would alter the scientific measurement.
+        """
+        prepared = [self._prepare(sample) for sample in samples]
+        outputs = [None] * len(prepared)
+        groups = {}
+        for index, item in enumerate(prepared):
+            key = tuple(item["tensor"].shape[1:])
+            groups.setdefault(key, []).append(index)
+        for indices in groups.values():
+            for start in range(0, len(indices), self.batch_size):
+                batch_indices = indices[start : start + self.batch_size]
+                batch = torch.cat(
+                    [prepared[index]["tensor"] for index in batch_indices], dim=0
+                )
+                model = self._report_devices(model, batch)
+                with torch.no_grad():
+                    depths = model(batch)
+                for offset, index in enumerate(batch_indices):
+                    item = prepared[index]
+                    depth = torch.nn.functional.interpolate(
+                        depths[offset : offset + 1, None],
+                        item["original_size"],
+                        mode="bilinear",
+                        align_corners=True,
+                    )[0, 0].detach().cpu().numpy()
+                    outputs[index] = self.output_adapter.adapt(depth)
+        return outputs
 
     def materialize(self, model, component_ids):
         altered, metadata = self.materializer.materialize_components(
@@ -89,6 +133,7 @@ def build(config):
             DAV2OutputAdapter(),
             DAV2StructuredMaterializer(),
             loaded.device,
+            batch_size=config.get("inference_batch_size", 4),
         ),
         "evaluator": DepthPreservationEvaluator(),
         "samples": samples[: int(config.get("sample_limit", len(samples)))],

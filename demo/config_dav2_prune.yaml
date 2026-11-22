@@ -15,6 +15,7 @@ dataset:
   type: image_folder
   path: demo/assets/dav2/Depth-Anything-V2/assets/examples
 sample_limit: 5
+inference_batch_size: 4
 
 task_identifier: depth_real_dav2
 contract_id: dav2_demo_v1
