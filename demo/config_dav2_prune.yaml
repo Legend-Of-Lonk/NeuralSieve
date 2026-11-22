@@ -18,9 +18,9 @@ sample_limit: 5
 inference_batch_size: 4
 
 task_identifier: depth_real_dav2
-contract_id: dav2_demo_v1
-database: results/demo_dav2_prune.sqlite3
-output: results/demo_dav2_prune
+contract_id: dav2_demo_v2
+database: results/demo_dav2_prune_v2.sqlite3
+output: results/demo_dav2_prune_v2
 
 search:
   granularity: 5

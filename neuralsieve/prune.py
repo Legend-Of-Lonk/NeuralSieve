@@ -77,6 +77,15 @@ class _VisualConsole:
             if any(stage is not None for stage in stages):
                 self.layer_count = sum(stage is not None for stage in stages)
         if not self.layer_count:
+            root = getattr(model, "model", model)
+            pretrained = getattr(root, "pretrained", None)
+            blocks = getattr(pretrained, "blocks", None)
+            if blocks is not None:
+                try:
+                    self.layer_count = len(blocks)
+                except TypeError:
+                    pass
+        if not self.layer_count:
             capabilities = backend.capabilities() if hasattr(backend, "capabilities") else {}
             self.layer_count = int(capabilities.get("layer_count", 0))
 
@@ -108,18 +117,23 @@ class _VisualConsole:
         if "protected components" in lower:
             self.fields["protected"] = text.count("model.")
         layer_match = re.search(r"model\.layers\[(\d+)\]", text)
+        block_match = re.search(r"pretrained\.blocks\.(\d+)", text)
         stage_match = re.search(r"model\.layer(\d+)", text)
         if layer_match:
             self.current_layer = int(layer_match.group(1))
+        elif block_match:
+            self.current_layer = int(block_match.group(1))
         elif stage_match:
             self.current_layer = int(stage_match.group(1)) - 1
         if ".self_attn.group[" in text:
             self.current_kind = "attention group"
+        elif ".mlp.fc1[" in text:
+            self.current_kind = "MLP group"
         elif ".mlp.unit" in text:
             self.current_kind = "neuron unit"
         elif ".mlp.group[" in text:
             self.current_kind = "MLP group"
-        elif layer_match:
+        elif layer_match or block_match:
             self.current_kind = "whole layer"
         if "beam_step" in lower and "candidates" in lower:
             match = re.search(r"beam_step\s+(\d+).*best_quality\s+([^ ]+).*best_compression\s+([^ ]+)", text)

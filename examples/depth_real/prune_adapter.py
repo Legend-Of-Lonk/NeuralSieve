@@ -10,6 +10,36 @@ from neuralsieve.depth import DepthPreservationEvaluator
 from neuralsieve.loaders import DAV2InputAdapter, DAV2Loader, DAV2OutputAdapter
 
 
+class DAV2TaskEvaluator(DepthPreservationEvaluator):
+    """Depth evaluator with the scalar required by generic search.
+
+    The individual depth metrics remain authoritative and are returned
+    unchanged. ``evaluator_quality`` is only the search ordering signal: an
+    equal-weight mean of stable bounded preservation metrics, with normalized
+    error converted into preservation as ``1 - error``. Fine-gradient
+    correlations remain in the raw metric vector; degenerate constant-gradient
+    images are not allowed to make the scalar baseline artificially fail.
+    """
+
+    version = "dav2_depth_vector_v1"
+
+    def evaluate(self, references, candidates, samples):
+        metrics = super().evaluate(references, candidates, samples)
+        if not metrics:
+            return metrics
+        components = {
+            "correlation_preservation": max(0.0, min(1.0, metrics.get("correlation_preservation", 0.0))),
+            "edge_f1": max(0.0, min(1.0, metrics.get("edge_f1", 0.0))),
+            "gradient_preservation": max(0.0, min(1.0, metrics.get("gradient_preservation", 0.0))),
+            "ordinal_preservation": max(0.0, min(1.0, metrics.get("ordinal_preservation", 0.0))),
+            "normalized_error_preservation": max(0.0, min(1.0, 1.0 - metrics.get("normalized_error", 0.0))),
+        }
+        metrics["evaluator_quality"] = sum(components.values()) / len(components)
+        metrics["evaluator_quality_components"] = components
+        metrics["evaluator_version"] = self.version
+        return metrics
+
+
 class DAV2PruneBackend:
     name = "dav2"
 
@@ -135,7 +165,7 @@ def build(config):
             loaded.device,
             batch_size=config.get("inference_batch_size", 4),
         ),
-        "evaluator": DepthPreservationEvaluator(),
+        "evaluator": DAV2TaskEvaluator(),
         "samples": samples[: int(config.get("sample_limit", len(samples)))],
         "task_identifier": "depth_real_dav2",
         "contract_id": config.get("contract_id", "dav2_demo_v1"),
