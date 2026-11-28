@@ -16,6 +16,7 @@ dataset:
   path: demo/assets/dav2/Depth-Anything-V2/assets/examples
 sample_limit: 5
 inference_batch_size: 4
+cache_preprocessed_inputs: true
 
 task_identifier: depth_real_dav2
 contract_id: dav2_demo_v2

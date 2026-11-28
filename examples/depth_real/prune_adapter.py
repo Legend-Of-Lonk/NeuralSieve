@@ -43,18 +43,36 @@ class DAV2TaskEvaluator(DepthPreservationEvaluator):
 class DAV2PruneBackend:
     name = "dav2"
 
-    def __init__(self, input_adapter, output_adapter, materializer, device, batch_size=4):
+    def __init__(
+        self,
+        input_adapter,
+        output_adapter,
+        materializer,
+        device,
+        batch_size=4,
+        cache_inputs=True,
+    ):
         self.input_adapter = input_adapter
         self.output_adapter = output_adapter
         self.materializer = materializer
         self.device = device
         self.batch_size = max(1, int(batch_size))
+        self.cache_inputs = bool(cache_inputs)
+        self._prepared_cache = {}
         self._reported_device = False
 
     def _prepare(self, sample):
-        return self.input_adapter.adapt(
+        key = None
+        if self.cache_inputs and isinstance(sample, dict):
+            key = sample.get("identifier") or sample.get("path")
+        if key is not None and key in self._prepared_cache:
+            return self._prepared_cache[key]
+        prepared = self.input_adapter.adapt(
             sample["image"] if isinstance(sample, dict) else sample
         )
+        if key is not None:
+            self._prepared_cache[key] = prepared
+        return prepared
 
     def _report_devices(self, model, tensor):
         parameter = next(model.parameters(), None)
@@ -64,7 +82,7 @@ class DAV2PruneBackend:
             parameter_device = next(model.parameters()).device if parameter is not None else "unknown"
             print(
                 f"DAV2 inference devices: model={parameter_device} input={tensor.device} "
-                f"batch_size={self.batch_size}",
+                f"batch_size={self.batch_size} input_cache={self.cache_inputs}",
                 flush=True,
             )
             self._reported_device = True
@@ -164,6 +182,7 @@ def build(config):
             DAV2StructuredMaterializer(),
             loaded.device,
             batch_size=config.get("inference_batch_size", 4),
+            cache_inputs=config.get("cache_preprocessed_inputs", True),
         ),
         "evaluator": DAV2TaskEvaluator(),
         "samples": samples[: int(config.get("sample_limit", len(samples)))],
