@@ -229,11 +229,12 @@ def _load(spec):
     return getattr(importlib.import_module(module_name), attribute_name)
 
 
-def _candidate_id(contract_id, sample_count, component_ids):
+def _candidate_id(contract_id, sample_count, component_ids, evaluator_version="unknown"):
     """Create a deterministic ID for a measured configuration."""
     config = {
         "schema_version": STANDARD_SCHEMA_VERSION,
         "contract_id": contract_id,
+        "evaluator_version": evaluator_version,
         "sample_count": sample_count,
         "modifications": [
             {
@@ -245,6 +246,15 @@ def _candidate_id(contract_id, sample_count, component_ids):
     }
     encoded = json.dumps(config, sort_keys=True).encode()
     return hashlib.sha256(encoded).hexdigest()[:20]
+
+
+def _evaluator_identity(evaluator):
+    """Return a stable cache namespace for the evaluator implementation."""
+    version = getattr(evaluator, "version", None)
+    if version:
+        return str(version)
+    cls = type(evaluator)
+    return f"{cls.__module__}.{cls.__qualname__}"
 
 
 def _predict(backend, model, samples):
@@ -528,6 +538,7 @@ def _run_staged(config, context):
     contract_id = config.get(
         "contract_id", context.get("contract_id", "evaluation_contract")
     )
+    evaluator_version = _evaluator_identity(evaluator)
     store = ExperimentStore(
         config.get("database", "results/databases/neuralsieve.sqlite3")
     )
@@ -559,6 +570,7 @@ def _run_staged(config, context):
         contract_id=contract_id,
         sample_count=len(samples),
         evidence_status="directly_measured_baseline",
+        evaluator_version=evaluator_version,
         provenance={"search_origin": "neuralsieve_prune_staged"},
     )
 
@@ -574,7 +586,9 @@ def _run_staged(config, context):
             else _predict(backend, model, eval_samples)
         )
         ids = tuple(sorted(set(ids)))
-        candidate_id = _candidate_id(contract_id, len(eval_samples), ids)
+        candidate_id = _candidate_id(
+            contract_id, len(eval_samples), ids, evaluator_version
+        )
         if store.has(candidate_id):
             row = store.get(candidate_id)
             return (row.get("metadata") or {}).get("v11_candidate") or {}
@@ -610,6 +624,7 @@ def _run_staged(config, context):
                 contract_id=contract_id,
                 sample_count=len(eval_samples),
                 evidence_status="materialization_failed",
+                evaluator_version=evaluator_version,
                 provenance={
                     "search_origin": "neuralsieve_prune_staged",
                     "parent_state": list(parent),
@@ -637,6 +652,7 @@ def _run_staged(config, context):
             contract_id=contract_id,
             sample_count=len(eval_samples),
             evidence_status=evidence,
+            evaluator_version=evaluator_version,
             provenance={
                 "search_origin": "neuralsieve_prune_staged",
                 "parent_state": list(parent),
@@ -860,6 +876,7 @@ def run_from_config(config):
     contract_id = config.get(
         "contract_id", context.get("contract_id", "evaluation_contract")
     )
+    evaluator_version = _evaluator_identity(evaluator)
     if search.get("stages"):
         manifest = _run_staged(config, context)
         manifest["adaptive_analysis"] = _run_adaptive_analysis(
@@ -893,11 +910,16 @@ def run_from_config(config):
     full_refs = _predict(backend, model, full_samples)
     baseline_screen = evaluator.evaluate(screen_refs, screen_refs, screen_samples)
     baseline_full = evaluator.evaluate(full_refs, full_refs, full_samples)
+    cache_hits = 0
 
     def record(ids, refs, measured_samples, evidence, parent=None):
+        nonlocal cache_hits
         ids = tuple(sorted(set(ids)))
-        candidate_id = _candidate_id(contract_id, len(measured_samples), ids)
+        candidate_id = _candidate_id(
+            contract_id, len(measured_samples), ids, evaluator_version
+        )
         if store.has(candidate_id):
+            cache_hits += 1
             row = store.get(candidate_id)
             return (row.get("metadata") or {}).get("v11_candidate") or {}, True
         altered, materialization = backend.materialize(model, list(ids))
@@ -924,6 +946,7 @@ def run_from_config(config):
             contract_id=contract_id,
             sample_count=len(measured_samples),
             evidence_status=evidence,
+            evaluator_version=evaluator_version,
             provenance={
                 "search_origin": "neuralsieve_prune",
                 "granularity": granularity,
@@ -953,6 +976,7 @@ def run_from_config(config):
         contract_id=contract_id,
         sample_count=len(full_samples),
         evidence_status="directly_measured_baseline",
+        evaluator_version=evaluator_version,
         provenance={"search_origin": "neuralsieve_prune", "granularity": granularity},
     )
 
@@ -978,6 +1002,7 @@ def run_from_config(config):
             "screen",
             component,
             round(_quality(item.get("evaluator_quality_score"), 0), 3),
+            "cached" if reused else "measured",
             flush=True,
         )
 
@@ -1059,6 +1084,8 @@ def run_from_config(config):
         "screened_count": len(screened),
         "promoted_count": len(promoted),
         "evaluated_count": len(evaluated),
+        "cache_hits": cache_hits,
+        "evaluations_avoided": cache_hits,
         "final_beam": beam,
         "evidence_status": "directly_measured_physical_search",
     }
