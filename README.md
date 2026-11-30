@@ -246,7 +246,6 @@ The long-form research direction and historical findings are documented in
 - [`demo/`](demo/) — current end-to-end walkthroughs and configs;
 - [`examples/`](examples/) — model-family adapters and historical experiments;
 - [`tests/`](tests/) — framework and integration tests;
-- [`AGENTS.md`](AGENTS.md) — contributor/research-development instructions.
 
 Historical scripts named `run_v*`, `materialize_v*`, and older interaction
 experiments are retained for reproducibility. New experiments should use the
