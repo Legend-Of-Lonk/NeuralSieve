@@ -1,111 +1,257 @@
 # NeuralSieve
 
-## Current demo workflow
+NeuralSieve is an evaluator-driven framework for discovering how much of a
+pretrained model is required for a specific task, then physically materializing
+smaller versions of that model.
 
-The current archive-ready workflow is documented in [`demo/README.md`](demo/README.md).
-It runs the unified physical search, retains every candidate in SQLite, builds
-conditional dependency evidence, and can drive a protected follow-up beam:
+Its central question is:
 
-```bash
-python -m neuralsieve.prune \
-  --config demo/config_smollm_adaptive.yaml \
-  --visual
-```
+> What task-relevant behavior survives as model structure is removed, and where
+> is the capacity cliff?
 
-See [`examples/README.md`](examples/README.md) for the model-family examples
-and the distinction between current backends and historical experiments.
+NeuralSieve does not assume that a model should preserve all of its original
+capabilities. The researcher supplies the task, data, evaluator, and acceptable
+behavior. The evaluator is authoritative.
+
+## What it does
+
+The current workflow supports:
+
+- whole-layer and whole-block removal;
+- attention-group and MLP-group reductions;
+- channel and neuron-group reductions where a backend supports them;
+- mixed-granularity beam search;
+- conditional dependency analysis;
+- adaptive refinement of task-sensitive regions;
+- physical model materialization rather than runtime masking;
+- SQLite persistence of every measured candidate;
+- resumable searches with deterministic candidate identities;
+- a live terminal interface with `--visual`.
+
+The framework keeps analysis and materialization separate. A component can be
+identified as task-sensitive even when the current model family cannot safely
+convert that component into a smaller executable checkpoint.
+
+## Current status
 
 Current development release: **V1.1 — Structured Physical Materialization**.
 
-The core remains architecture-agnostic. Model-specific physical surgery belongs
-behind backend materializers; DAV2 is the current reference backend, not a
-generic framework assumption.
+The core search is architecture-agnostic. Model-family behavior belongs in a
+factory and backend adapter; the generic runner does not contain DAV2,
+ResNet, DistilBERT, or language-model assumptions.
 
-NeuralSieve is a task-aware experimental framework for discovering how much information can be removed from a model's problem representation while preserving researcher-defined capabilities. V0.4 can analyze a real external teacher without copying its source into this repository. The first live integration is Depth Anything V2 (DAV2), loaded from an external project path through a thin PyTorch-specific loader. DepthEspress remains external and is represented through the generic configuration/loading interfaces.
+## Quick start
 
-The core has no task names, tensor assumptions, ML dependency, or model-specific preprocessing. Specs describe information; adapters handle formats; transforms declare compatibility; evaluators define importance; requirements define acceptable degradation; every candidate is recorded as versioned JSONL. Future work may extend this toward information pruning, model profiling, structured pruning, distillation, hardware-aware compression, and learned search. Those are deliberately out of scope here.
-
-The V0.2 output path is:
-
-```text
-original input -> input transform -> teacher -> output transform -> evaluator
-```
-
-V0.3 makes the complete candidate a `TransformPipeline` with ordered input and output transform lists. `ExhaustiveSearch` enumerates small bounded spaces deterministically; `GreedySearch` provides a simple pluggable alternative. Pipelines are canonicalized and hashed for caching and deduplication. Search optimizes representation proxies, not model weights.
-
-The reference output remains the original teacher output after `OutputAdapter`. `OutputFieldSpec` describes named fields in a compound `OutputSpec`; `OutputTransform` implementations declare compatibility against that schema and may produce a candidate schema. Missing-field policy belongs to the evaluator.
-
-Run the offline toy case with `python -m examples.toy_vision.run` and tests with `python -m unittest discover -s tests`.
-
-```python
-task = Task("my_task", teacher, samples, input_adapter, output_adapter, input_spec, output_spec)
-runner = ExperimentRunner(task, evaluator, [Minimum("quality", .9)], result_path="results.jsonl")
-baseline, records = runner.run([Resize(16), GaussianBlur(2)])
-```
-
-Requirements can be absolute (`Minimum("quality", .90)`, `Maximum("error", .10)`) or relative (`RelativeRetention("quality", .95)`, meaning candidate quality must be at least 95% of the baseline quality). `CostVector` contains input bits, output bits, and runtime. These are storage/resource proxies, not entropy or true information content. Unknown cost dimensions are `None` and are ignored for comparisons that cannot be made. The default result is a Pareto frontier; NeuralSieve does not choose a universal winner without an optional user objective.
-
-Output ablation does not produce a smaller neural network; it identifies which output information the task requires and may later guide head removal, channel pruning, architecture reduction, student design, or distillation. Input costs prioritize logical representation size, so a grayscale transform is counted as one logical channel even if a later adapter expands it for runtime compatibility.
-
-External model repositories are represented by `ExternalProjectSpec` and `NeuralSieveConfig`, including an absolute project path, optional module/factory/checkpoint, and adapter module. No external source is copied, imported, or loaded in V0.3; a future model loader can isolate any path-based import logic.
-
-V0.4 adds `ModelLoader`, `LoadedModel`, and a loader registry. `DAV2Loader` temporarily adds the external DAV2 project to `sys.path` only while importing DAV2 modules, then restores the previous path. `DAV2InputAdapter` performs RGB conversion, official resize/normalization, tensor conversion, and device placement. `DAV2OutputAdapter` exposes a structured relative-depth field. The real evaluator compares correlation, normalized error, and gradient preservation; downsampled candidates are reconstructed to reference size for evaluation while stored representation size is recorded separately.
-
-The depth evaluator retains the legacy pixel-gradient score for comparison but also reports gradient-magnitude correlation, spatially tolerant edge precision/recall/F1, native/2x/4x multi-scale gradient correlations, and deterministic ordinal preservation. Every metric is summarized across the dataset with mean, median, standard deviation, and worst-case values. Diagnostic exports are optional and are never used for pass/fail.
-
-The live example is configured in `examples/depth_real/config.yaml`. Replace the placeholder absolute paths and run it with an environment containing DAV2 dependencies:
+From the repository root:
 
 ```bash
-PYTHONPATH=/path/to/NeuralSieve python -m examples.depth_real.run --config examples/depth_real/config.yaml
+python -m pip install -e .
+python -m unittest discover -s tests
 ```
 
-Logical representation cost is distinct from teacher compute. If DAV2 resizes every input to its configured inference size, a smaller raw image can reduce logical input bits without reducing DAV2 inference cost. No metric-depth assumption is made; output metadata records relative-depth semantics.
-
-V0.5 adds aggressive representation-search configuration, local pass/fail cross-products, task-contract serialization, and reversible coarse model profiling interfaces. `TorchHookProfiler` discovers DAV2 transformer blocks, attention modules, MLP groups, and decoder groups; hooks are removed after each ablation. A hook-based ablation leaves checkpoint weights and file size unchanged, so reports use parameter-equivalent removal only.
-
-V0.5 still does not implement permanent pruning, checkpoint surgery, activation-driven decisions, training, fine-tuning, distillation, architecture search, hardware benchmarking, weight quantization, or real DepthEspress model loading.
-
-## V0.6: measured tradeoffs and global search
-
-V0.6 treats each run as a measured point `F(p) = (metrics, costs)`, not as a permanent pass/fail label. `ExperimentStore` persists raw measurements in SQLite, deduplicates by canonical configuration hash, and can re-evaluate named requirement profiles later without model inference. `evaluate_profile` exposes the measured capability envelope, while `global_pareto` finds nondominated points across all measured candidates.
-
-`CandidateConfiguration` unifies input transforms, model modifications, and output transforms. `RandomSearch`, `NoveltySearch`, `StrategyMixer`, and the optional `SurrogateGuidedSearch` all share canonical duplicate detection. The surrogate uses a deterministic configuration encoder and tree ensembles when scikit-learn is available; with too little data or no dependency it disables itself cleanly. Its uncertainty is ensemble dispersion, not a formal Bayesian posterior.
-
-The V0.6 toy benchmark is offline:
+Run the interactive walkthrough:
 
 ```bash
-python3 -m examples.v06_toy_benchmark
+python -m demo.walkthrough --family all
 ```
 
-Generated measurements can be reopened and queried with a different profile without rerunning inference. Cost savings are reported separately for input bits, output bits, parameters, and runtime; these are representation/resource proxies, not entropy and not a claim of globally optimal compression. Non-exhaustive results must be described as best measured/discovered candidates, because unexplored configurations remain.
-
-## V1.1: physical candidate search and catalog
-
-The DAV2 reference workflow can physically materialize whole-block and MLP-group reductions, evaluate every attempted candidate, and retain the measurements in SQLite. New DAV2 experiments use the same unified runner as the other model families:
+Run a complete demo directly:
 
 ```bash
+python -m neuralsieve.prune \
+  --config demo/config_resnet_prune.yaml \
+  --visual
+```
+
+The `--visual` dashboard reports the active search phase, current structural
+component, granularity, beam progress, protected components, and dependency
+paths. It is a view of the actual search events, not a simulated animation.
+
+## Included model demos
+
+| Family | Task | Command/config |
+|---|---|---|
+| ResNet-18 | ImageNet dog-superclass recognition | `demo/config_resnet_prune.yaml` |
+| Depth Anything V2 Small | Relative monocular depth preservation | `demo/config_dav2_prune.yaml` |
+| DistilBERT | SST-2 sentiment classification | `demo/config_distilbert_prune.yaml` |
+| SmolLM2-360M | User-defined arithmetic specialization | `demo/config_smollm_adaptive.yaml` |
+
+Run any family through the walkthrough:
+
+```bash
+python -m demo.walkthrough --family resnet_imagenet --run --clear
+python -m demo.walkthrough --family dav2 --run --clear
+python -m demo.walkthrough --family distilbert --run --clear
+python -m demo.walkthrough --family smollm --run --clear
+```
+
+`--clear` removes only the walkthrough-generated files and exact demo output
+paths. It does not delete historical NeuralSieve experiments.
+
+### DAV2 setup
+
+The self-contained DAV2 demo downloads its external model code and checkpoint:
+
+```bash
+python -m demo.setup_dav2
+CUDA_VISIBLE_DEVICES=0 \
 python -m neuralsieve.prune \
   --config demo/config_dav2_prune.yaml \
   --visual
 ```
 
-Re-running the command resumes from cached candidate IDs. Rebuild the fast searchable catalog at any time, including while a search is still adding SQLite records:
+The DAV2 demo explicitly requires CUDA and reports the selected model/input
+devices. It uses cached preprocessing and configurable grouped inference:
 
-```bash
-python -m examples.depth_real.explore_v1 \
-  --database results/databases/v11_model_experiments.sqlite3 \
-  --output results/model_profile_v11/index.html
+```yaml
+inference_batch_size: 4
+cache_preprocessed_inputs: true
 ```
 
-After screening, promote the nondominated quality/compression candidates to a larger paired evaluation and expand each seed with one additional compatible structural reduction. This pushes promising candidates beyond the original three-modification screen while preserving the one-image screening evidence:
+Keep the batch size modest when xFormers is unavailable; standard attention can
+make very large image batches inefficient.
+
+### DistilBERT setup
+
+The DistilBERT demo requires Hugging Face Transformers and Datasets:
 
 ```bash
-python -m examples.depth_real.promote_v11 \
-  --config examples/depth_real/config.yaml \
-  --contracts results/legacy/v06_measured_contracts.json \
-  --contract balanced_contract --screen-samples 1 --limit 25 --top 25
+python -m pip install transformers datasets
+python -m neuralsieve.prune \
+  --config demo/config_distilbert_prune.yaml \
+  --visual
 ```
 
-Use `--no-expand` when only a higher-sample re-evaluation of the seeds is wanted.
+The model and SST-2 validation data are downloaded on first use unless already
+available in the configured Hugging Face cache.
 
-The catalog supports component search, operating-point and granularity filters, quality/removal bounds, quick views, and sorting by highest/lowest quality, highest/lowest removal, model size, or number of structural changes. Materialization and visual comparison remain on demand so the database can be searched before writing checkpoints.
+## User-defined evaluator workflow
+
+An experiment config connects five things:
+
+```text
+model checkpoint + data
+          ↓
+user factory
+          ↓
+model backend ── physical materializer
+          ↓
+user evaluator
+          ↓
+SQLite candidate catalog + manifest + dependency analysis
+```
+
+A factory returns:
+
+```python
+{
+    "model": model,
+    "backend": backend,
+    "evaluator": evaluator,
+    "samples": samples,
+}
+```
+
+A backend implements the architecture-specific operations:
+
+```python
+class MyBackend:
+    def predict(self, model, sample): ...
+    def materialize(self, model, component_ids): ...
+    def discover_components(self, model, granularity=0): ...
+```
+
+The evaluator defines what behavior should survive. It may return any raw
+metrics, plus the scalar `evaluator_quality` used by the generic search when
+ranking candidates. Preserve the full metric vector when a scalar would hide
+important capability differences.
+
+Minimal config shape:
+
+```yaml
+runner: neuralsieve.prune:run_from_config
+factory: my_project.prune_adapter:build
+
+task_identifier: my_task
+contract_id: my_contract_v1
+database: results/my_task.sqlite3
+output: results/my_task
+
+search:
+  granularity: 5
+  screen_samples: all
+  promotion_depth: 4
+  beam_width: 4
+  branch_factor: 8
+```
+
+Then run:
+
+```bash
+python -m neuralsieve.prune --config path/to/config.yaml --visual
+```
+
+## Search outputs
+
+Each run retains measured evidence instead of deleting candidates that fail a
+threshold. Typical outputs include:
+
+```text
+results/my_task/
+├── prune_manifest.json
+├── beam_results.json
+└── dependency_analysis/
+    ├── dependency_graph.json
+    ├── candidate_paths.json
+    ├── protected_components.json
+    └── refinement_decisions.json
+```
+
+The SQLite database stores candidate metrics, structural modifications,
+parameter counts, physical materialization status, evaluator identity, sample
+count, provenance, and cache-compatible configuration hashes.
+
+Adaptive analysis can produce a conservative keep list for a follow-up run:
+
+```yaml
+adaptive_refinement:
+  enabled: true
+  keep_list: results/my_task/dependency_analysis/protected_components.json
+```
+
+Use a new database for a scientifically distinct follow-up experiment. Cached
+measurements are evidence and are never silently overwritten.
+
+## Research principles
+
+NeuralSieve follows these principles:
+
+1. The evaluator, not a universal framework threshold, defines task quality.
+2. Every attempted candidate is retained, including failures and near-failures.
+3. Runtime ablation is distinguished from physical checkpoint reduction.
+4. Parameter, compute, memory, latency, and I/O costs are separate quantities.
+5. Importance is conditional on the current model state.
+6. Behavioral association is not presented as mechanistic explanation.
+7. Current structural experiments do not add fine-tuning, distillation, or
+   recovery unless explicitly requested.
+8. Paired comparisons use the same samples and preserve evaluator provenance.
+
+The long-form research direction and historical findings are documented in
+[`NEURALSIEVE_RESEARCH_CONTEXT.md`](NEURALSIEVE_RESEARCH_CONTEXT.md).
+
+## Repository guide
+
+- [`neuralsieve/`](neuralsieve/) — generic framework, search, persistence,
+  materialization, and dependency analysis;
+- [`demo/`](demo/) — current end-to-end walkthroughs and configs;
+- [`examples/`](examples/) — model-family adapters and historical experiments;
+- [`tests/`](tests/) — framework and integration tests;
+- [`AGENTS.md`](AGENTS.md) — contributor/research-development instructions.
+
+Historical scripts named `run_v*`, `materialize_v*`, and older interaction
+experiments are retained for reproducibility. New experiments should use the
+unified `neuralsieve.prune` workflow.
+
+## License
+
+NeuralSieve is released under the MIT License. See [`LICENSE`](LICENSE).
