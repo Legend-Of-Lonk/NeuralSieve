@@ -160,7 +160,9 @@ class _VisualConsole:
         self.events.append(self.last)
         self.events = self.events[-5:]
         self.event_count += 1
-        self.show()
+        # Pass the current message through ``show`` so its normal update path
+        # cannot replace the useful status line with an empty string.
+        self.show(self.last)
 
     @staticmethod
     def _visible_length(text):
