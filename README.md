@@ -236,8 +236,6 @@ NeuralSieve follows these principles:
    recovery unless explicitly requested.
 8. Paired comparisons use the same samples and preserve evaluator provenance.
 
-The long-form research direction and historical findings are documented in
-[`NEURALSIEVE_RESEARCH_CONTEXT.md`](NEURALSIEVE_RESEARCH_CONTEXT.md).
 
 ## Repository guide
 
