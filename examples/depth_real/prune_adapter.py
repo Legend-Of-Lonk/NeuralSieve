@@ -74,6 +74,18 @@ class DAV2PruneBackend:
             self._prepared_cache[key] = prepared
         return prepared
 
+    def prepare_samples(self, samples, progress=None):
+        """Preprocess and stage every input before model evaluation begins."""
+        if not self.cache_inputs:
+            return
+        total = len(samples)
+        if progress is not None:
+            progress(0, total)
+        for index, sample in enumerate(samples, start=1):
+            self._prepare(sample)
+            if progress is not None:
+                progress(index, total)
+
     def _report_devices(self, model, tensor):
         parameter = next(model.parameters(), None)
         if parameter is not None and parameter.device != tensor.device:

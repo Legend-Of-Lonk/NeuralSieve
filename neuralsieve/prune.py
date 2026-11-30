@@ -9,6 +9,7 @@ import argparse
 import builtins
 import hashlib
 import importlib
+import inspect
 import json
 import random
 import re
@@ -54,6 +55,7 @@ class _VisualConsole:
             "baseline": "—", "quality": "—", "compression": "—",
             "step": "—", "screened": "—", "promoted": "—",
             "evaluated": "—", "protected": "0", "paths": "—",
+            "preparation": "—",
         }
 
     def configure(self, model, backend, granularity=0):
@@ -96,7 +98,9 @@ class _VisualConsole:
         self.events.append(text)
         self.events = self.events[-5:]
         lower = text.lower()
-        if "baseline" in lower:
+        if "preparing inputs" in lower:
+            self.phase = "preparing inputs once"
+        elif "baseline" in lower:
             self.phase = "calibrating evaluator"
         elif "screen" in lower:
             self.phase = "screening atomic components"
@@ -145,6 +149,18 @@ class _VisualConsole:
             match = re.search(r"nodes\s+(\d+)\s+edges\s+(\d+)\s+paths\s+(\d+).*refinement_decisions\s+(\d+)", text)
             if match:
                 self.fields["paths"] = f"{match.group(3)} paths / {match.group(4)} refinements"
+
+    def preparation_progress(self, current, total):
+        """Render backend-owned CPU/input preparation as a live progress step."""
+        total = max(0, int(total))
+        current = max(0, min(int(current), total)) if total else 0
+        self.phase = "preparing inputs once"
+        self.fields["preparation"] = f"{current}/{total}" if total else "—"
+        self.last = f"preparing input {current}/{total}" if total else "preparing inputs"
+        self.events.append(self.last)
+        self.events = self.events[-5:]
+        self.event_count += 1
+        self.show()
 
     @staticmethod
     def _visible_length(text):
@@ -197,6 +213,17 @@ class _VisualConsole:
         lines.append(self._row(f"Best removed {self.fields['compression']}", "\033[1;32m"))
         lines.append(self._row(f"Protected    {self.fields['protected']}"))
         lines.append(self._row(f"Paths        {self.fields['paths']}"))
+        prep = self.fields["preparation"]
+        if prep != "—":
+            completed, _, total = prep.partition("/")
+            try:
+                completed_value, total_value = int(completed), int(total)
+                width = 28
+                filled = int(width * completed_value / max(1, total_value))
+                bar = "█" * filled + "░" * (width - filled)
+                lines.append(self._row(f"CPU staging  [{bar}] {prep}"))
+            except ValueError:
+                lines.append(self._row(f"CPU staging  {prep}"))
         lines.append(self._row(f"Granularity  {self.granularity}/10 · {self.current_kind}"))
         lines.append(divider)
         lines.append(self._row("Architecture · current probe highlighted", "\033[1;34m"))
@@ -262,6 +289,24 @@ def _predict(backend, model, samples):
     if callable(predict_batch):
         return list(predict_batch(model, samples))
     return [backend.predict(model, sample) for sample in samples]
+
+
+def _prepare_backend_inputs(backend, samples):
+    """Run backend-owned input preparation once when supported."""
+    prepare = getattr(backend, "prepare_samples", None)
+    if callable(prepare):
+        progress = None
+        if _VISUAL_CONSOLE is not None:
+            progress = _VISUAL_CONSOLE.preparation_progress
+        parameters = inspect.signature(prepare).parameters
+        if "progress" in parameters:
+            prepare(samples, progress=progress)
+        else:
+            if progress is not None:
+                progress(0, len(samples))
+            prepare(samples)
+            if progress is not None:
+                progress(len(samples), len(samples))
 
 
 def _component_region(component):
@@ -545,6 +590,8 @@ def _run_staged(config, context):
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
 
     print("neuralsieve staged prune: loaded model, samples", len(samples), flush=True)
+    print("preparing inputs", len(samples), flush=True)
+    _prepare_backend_inputs(backend, samples)
     print("measuring untouched baseline...", flush=True)
     references = _predict(backend, model, samples)
     baseline = evaluator.evaluate(references, references, samples)
@@ -902,12 +949,14 @@ def run_from_config(config):
     )
     screen_samples = samples[:screen_count]
     full_samples = samples
+    print("preparing inputs", len(full_samples), flush=True)
+    _prepare_backend_inputs(backend, full_samples)
     store = ExperimentStore(
         config.get("database", "results/databases/neuralsieve.sqlite3")
     )
     parameter_count = sum(parameter.numel() for parameter in model.parameters())
     screen_refs = _predict(backend, model, screen_samples)
-    full_refs = _predict(backend, model, full_samples)
+    full_refs = screen_refs if screen_count == len(full_samples) else _predict(backend, model, full_samples)
     baseline_screen = evaluator.evaluate(screen_refs, screen_refs, screen_samples)
     baseline_full = evaluator.evaluate(full_refs, full_refs, full_samples)
     cache_hits = 0

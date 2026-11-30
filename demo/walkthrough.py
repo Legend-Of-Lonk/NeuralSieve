@@ -125,8 +125,8 @@ def clear_demo_outputs(root):
         Path("results/demo_walkthrough.sqlite3"),
         Path("results/demo_resnet_prune"),
         Path("results/demo_resnet_prune.sqlite3"),
-        Path("results/demo_dav2_prune_v2"),
-        Path("results/demo_dav2_prune_v2.sqlite3"),
+        Path("results/demo_dav2_prune_v3"),
+        Path("results/demo_dav2_prune_v3.sqlite3"),
         Path("results/demo_distilbert_prune"),
         Path("results/demo_distilbert_prune.sqlite3"),
     ):

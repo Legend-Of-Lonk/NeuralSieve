@@ -17,7 +17,14 @@ class BackendCapabilities:
 
 
 class ModelBackend(ABC):
-    """Adapter for one model family; no task semantics belong here."""
+    """Adapter for one model family; no task semantics belong here.
+
+    Backends may implement ``prepare_samples`` to perform CPU-side loading and
+    preprocessing once before search begins, and ``predict_batch`` to submit
+    prepared inputs to an accelerator in batches. The generic runner falls
+    back to the existing one-sample ``predict`` path when these hooks are not
+    available, so older backends remain compatible.
+    """
     name = "backend"
 
     @abstractmethod
@@ -34,6 +41,14 @@ class ModelBackend(ABC):
 
     def capabilities(self):
         return BackendCapabilities()
+
+    def prepare_samples(self, samples, progress=None):
+        """Optionally stage reusable input representations before inference."""
+        return None
+
+    def predict_batch(self, model, samples):
+        """Default batch contract preserving the legacy prediction behavior."""
+        return [self.predict(model, sample) for sample in samples]
 
 
 class BackendRegistry:
