@@ -236,7 +236,10 @@ NeuralSieve follows these principles:
    recovery unless explicitly requested.
 8. Paired comparisons use the same samples and preserve evaluator provenance.
 
+<<<<<<< HEAD
 
+=======
+>>>>>>> 24b4926 (updated Demo)
 ## Repository guide
 
 - [`neuralsieve/`](neuralsieve/) — generic framework, search, persistence,
