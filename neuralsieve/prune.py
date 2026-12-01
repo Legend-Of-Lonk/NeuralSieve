@@ -7,6 +7,7 @@ remain authoritative for task quality. Every measured candidate is retained.
 
 import argparse
 import builtins
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import importlib
 import inspect
@@ -205,7 +206,9 @@ class _VisualConsole:
         self._update(message)
         border = "╭" + "─" * (self.width + 2) + "╮"
         divider = "├" + "─" * (self.width + 2) + "┤"
-        lines = ["\033[2J\033[H", border]
+        # Clear the previous dashboard, including any stale partial frame,
+        # before repainting from the terminal's top-left corner.
+        lines = ["\033[3J\033[2J\033[H", border]
         lines.append(self._row("NeuralSieve · task-aware structural specialization", "\033[1;35m"))
         lines.append(divider)
         lines.append(self._row(f"Phase        {self.phase}", "\033[1;36m"))
@@ -926,6 +929,14 @@ def run_from_config(config):
         "contract_id", context.get("contract_id", "evaluation_contract")
     )
     evaluator_version = _evaluator_identity(evaluator)
+    materialization_workers = max(
+        1,
+        int(
+            search.get(
+                "materialization_workers", config.get("materialization_workers", 1)
+            )
+        ),
+    )
     if search.get("stages"):
         manifest = _run_staged(config, context)
         manifest["adaptive_analysis"] = _run_adaptive_analysis(
@@ -963,19 +974,19 @@ def run_from_config(config):
     baseline_full = evaluator.evaluate(full_refs, full_refs, full_samples)
     cache_hits = 0
 
-    def record(ids, refs, measured_samples, evidence, parent=None):
+    def _measure_uncached(ids, refs, measured_samples):
+        """Materialize and evaluate one candidate outside the database thread."""
+        altered, materialization = backend.materialize(model, list(ids))
+        metrics = evaluator.evaluate(
+            refs, _predict(backend, altered, measured_samples), measured_samples
+        )
+        return materialization, metrics
+
+    def _persist_measurement(ids, measured_samples, evidence, parent, materialization, metrics):
         nonlocal cache_hits
         ids = tuple(sorted(set(ids)))
         candidate_id = _candidate_id(
             contract_id, len(measured_samples), ids, evaluator_version
-        )
-        if store.has(candidate_id):
-            cache_hits += 1
-            row = store.get(candidate_id)
-            return (row.get("metadata") or {}).get("v11_candidate") or {}, True
-        altered, materialization = backend.materialize(model, list(ids))
-        metrics = evaluator.evaluate(
-            refs, _predict(backend, altered, measured_samples), measured_samples
         )
         item = {
             "candidate_id": candidate_id,
@@ -1006,6 +1017,44 @@ def run_from_config(config):
             },
         )
         return item, False
+
+    def _record_many(candidate_ids, refs, measured_samples, evidence, parent=None):
+        """Measure independent candidates concurrently, then persist in order."""
+        nonlocal cache_hits
+        normalized = [tuple(sorted(set(ids))) for ids in candidate_ids]
+        results = {}
+        pending = []
+        for ids in normalized:
+            candidate_id = _candidate_id(
+                contract_id, len(measured_samples), ids, evaluator_version
+            )
+            if candidate_id in results:
+                continue
+            if store.has(candidate_id):
+                cache_hits += 1
+                row = store.get(candidate_id)
+                results[ids] = ((row.get("metadata") or {}).get("v11_candidate") or {}, True)
+            else:
+                pending.append(ids)
+
+        def measure(ids):
+            return ids, _measure_uncached(ids, refs, measured_samples)
+
+        if materialization_workers > 1 and len(pending) > 1:
+            with ThreadPoolExecutor(max_workers=materialization_workers) as executor:
+                futures = [executor.submit(measure, ids) for ids in pending]
+                measured = [future.result() for future in futures]
+        else:
+            measured = [measure(ids) for ids in pending]
+
+        for ids, (materialization, metrics) in measured:
+            results[ids] = _persist_measurement(
+                ids, measured_samples, evidence, parent, materialization, metrics
+            )
+        return [results[ids] for ids in normalized]
+
+    def record(ids, refs, measured_samples, evidence, parent=None):
+        return _record_many([ids], refs, measured_samples, evidence, parent)[0]
 
     baseline_item = {
         "removed_components": [],
@@ -1043,10 +1092,13 @@ def run_from_config(config):
         components, atomic_budget, search.get("screen_strategy", "stratified")
     )
     screened = []
-    for component in components:
-        item, reused = record(
-            [component], screen_refs, screen_samples, "screening_directly_measured"
-        )
+    screen_results = _record_many(
+        [[component] for component in components],
+        screen_refs,
+        screen_samples,
+        "screening_directly_measured",
+    )
+    for component, (item, reused) in zip(components, screen_results):
         item["_reused"] = reused
         screened.append(item)
         print(
@@ -1071,10 +1123,13 @@ def run_from_config(config):
     print("promotion pool", len(pool), "strategy", promotion_strategy, "components", pool[:8], flush=True)
 
     promoted = []
-    for component in pool[:promote_width]:
-        item, reused = record(
-            [component], full_refs, full_samples, "full_directly_measured_promoted"
-        )
+    promotion_results = _record_many(
+        [[component] for component in pool[:promote_width]],
+        full_refs,
+        full_samples,
+        "full_directly_measured_promoted",
+    )
+    for component, (item, reused) in zip(pool[:promote_width], promotion_results):
         item["_reused"] = reused
         promoted.append(item)
 
@@ -1093,10 +1148,21 @@ def run_from_config(config):
                   "quality", round(_quality(state.get("quality")), 4),
                   "removal_pct", round(100 * _quality(state.get("compression_fraction"), 0), 2),
                   "ids", list(state["ids"]), "testing", len(available), flush=True)
-            for index, component in enumerate(available, 1):
-                ids = tuple(sorted(set(state["ids"]) | {component}))
-                item, reused = record(ids, full_refs, full_samples,
-                                      "full_directly_measured_beam", state["ids"])
+            beam_candidates = [
+                tuple(sorted(set(state["ids"]) | {component}))
+                for component in available
+            ]
+            beam_results = _record_many(
+                beam_candidates,
+                full_refs,
+                full_samples,
+                "full_directly_measured_beam",
+                state["ids"],
+            )
+            for index, (component, (item, reused)) in enumerate(
+                zip(available, beam_results), 1
+            ):
+                ids = beam_candidates[index - 1]
                 quality = item.get("evaluator_quality_score")
                 expanded.append({"ids": ids, "quality": quality,
                                  "compression_fraction": item.get("compression_fraction", 0),
