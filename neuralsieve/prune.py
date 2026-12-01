@@ -7,7 +7,7 @@ remain authoritative for task quality. Every measured candidate is retained.
 
 import argparse
 import builtins
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import importlib
 import inspect
@@ -101,6 +101,8 @@ class _VisualConsole:
         lower = text.lower()
         if "preparing inputs" in lower:
             self.phase = "preparing inputs once"
+        elif "parallel_candidates" in lower:
+            self.phase = "parallel candidate evaluation"
         elif "baseline" in lower:
             self.phase = "calibrating evaluator"
         elif "screen" in lower:
@@ -1041,9 +1043,35 @@ def run_from_config(config):
             return ids, _measure_uncached(ids, refs, measured_samples)
 
         if materialization_workers > 1 and len(pending) > 1:
+            print(
+                "parallel_candidates",
+                0,
+                "/",
+                len(pending),
+                "workers",
+                materialization_workers,
+                "phase",
+                evidence,
+                flush=True,
+            )
             with ThreadPoolExecutor(max_workers=materialization_workers) as executor:
-                futures = [executor.submit(measure, ids) for ids in pending]
-                measured = [future.result() for future in futures]
+                futures = {
+                    executor.submit(measure, ids): ids for ids in pending
+                }
+                measured = []
+                for completed, future in enumerate(as_completed(futures), 1):
+                    measured.append(future.result())
+                    print(
+                        "parallel_candidates",
+                        completed,
+                        "/",
+                        len(pending),
+                        "workers",
+                        materialization_workers,
+                        "phase",
+                        evidence,
+                        flush=True,
+                    )
         else:
             measured = [measure(ids) for ids in pending]
 
